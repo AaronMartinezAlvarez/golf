@@ -10,7 +10,7 @@ import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 
 // filters persist while the app is open
 const F = { playerIds: [], clubs: [], quality: 'all', types: ['tee'], roundId: null, from: '', to: '' };
-const V = { tab: 'hole', courseId: null, holeId: null, imageId: null, groupBy: 'club', showEllipse: true };
+const V = { tab: 'hole', courseId: null, holeId: null, imageId: null, groupBy: 'club', showEllipse: true, teeSetId: null };
 
 export async function renderAnalysis(root) {
   const [courses, players, s, rounds] = await Promise.all([M.listCourses(), M.listPlayers({ includeArchived: true }), M.getSettings(), M.listRounds()]);
@@ -71,11 +71,18 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   if (!imgs.length) return page.append(h('div', { class: 'card' }, `Hole ${hole.number} has no image yet.`));
   if (!V.imageId || !imgs.some(i => i.id === V.imageId)) V.imageId = imgs[0].id;
   const img = imgs.find(i => i.id === V.imageId);
-  const holeShots = shots.filter(x => x.holeId === hole.id);
+  const tcourse = await M.getCourse(hole.courseId), tsets = tcourse?.teeSets || [];
+  if (V.teeSetId && !tsets.some(t => t.id === V.teeSetId)) V.teeSetId = null;
+  const shotSet = x => (tsets.some(t => t.id === x.teeSetId) ? x.teeSetId : tsets[0]?.id);
+  const holeShots = shots.filter(x => x.holeId === hole.id && (!V.teeSetId || shotSet(x) === V.teeSetId));
   const onImg = holeShots.filter(x => x.imageId === img.id);
   const otherImg = holeShots.length - onImg.length;
 
-  page.append(h('div', { class: 'hole-sum' }, h('b', {}, `Hole ${hole.number}`), ` · Par ${hole.par}${hole.distanceYds ? ' · ' + hole.distanceYds + ' yd' : ''}`));
+  const ydTxt = tsets.length > 1 ? tsets.map(t => M.holeYards(hole, t.id) ? `${t.name} ${M.holeYards(hole, t.id)}` : null).filter(Boolean).join(' · ') : hole.distanceYds;
+  page.append(h('div', { class: 'hole-sum' }, h('b', {}, `Hole ${hole.number}`), ` · Par ${hole.par}${ydTxt ? ' · ' + ydTxt + ' yd' : ''}`));
+  if (tsets.length > 1) page.append(h('div', { class: 'row gap wrap' }, h('span', { class: 'muted small' }, 'Tees:'),
+    [{ id: null, name: 'All' }, ...tsets].map(t => h('button', { class: 'chip' + (V.teeSetId === t.id ? ' on' : ''),
+      onclick: () => { V.teeSetId = t.id; renderAnalysis(root); } }, t.color ? h('i', { class: 'dot', style: { '--c': t.color } }) : null, t.name))));
   if (imgs.length > 1) page.append(h('div', { class: 'row gap wrap' }, h('span', { class: 'muted small' }, 'Image:'),
     imgs.map((i, n) => h('button', { class: 'chip' + (i.id === img.id ? ' on' : ''), onclick: () => { V.imageId = i.id; renderAnalysis(root); } }, i.id === hole.imageId ? 'Current' : `Earlier ${n}`))));
   if (otherImg) page.append(h('p', { class: 'note' }, `${otherImg} matching shot(s) were recorded on a different image of this hole. Switch image above to see them.`));
@@ -93,7 +100,8 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   shapes.push(...mapShapes(img, style));
   mv.setStyle(style);
   if (V.showEllipse && st.ellipse) shapes.push({ type: 'poly', cls: 'ellipse', pts: ellipsePoints(st.ellipse).map(p => toNorm(p, img)) });
-  if (img.tee) items.push({ kind: 'tee', ...img.tee });
+  if (tsets.length > 1) for (const t of tsets) { const p = M.imageTee(img, t.id); if (p && (img.tees?.[t.id] || t === tsets[0])) items.push({ kind: 'tee', ...p, color: t.color, textColor: M.teeTextColor(t.color), label: M.teeLabel(t) }); }
+  else if (img.tee) items.push({ kind: 'tee', ...img.tee });
   if (img.green?.center) items.push({ kind: 'green', ...img.green.center });
   for (const s of onImg) items.push({ kind: 'shot', x: s.landing.x, y: s.landing.y, color: pById.get(s.playerId)?.color, hollow: s.quality === 'bad', selectable: true, shot: s, small: onImg.length > 40 });
   if (st.mean && st.n >= 2) items.push({ kind: 'mean', ...st.mean });

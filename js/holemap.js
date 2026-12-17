@@ -9,8 +9,9 @@ export const FEATURE_TYPES = [
   { id: 'water', label: 'Water' },
   { id: 'teebox', label: 'Tee box' },
   { id: 'trees', label: 'Trees' },
+  { id: 'green2', label: 'Other green' },
 ];
-const DRAW_ORDER = ['trees', 'fairway', 'teebox', 'bunker', 'water'];
+const DRAW_ORDER = ['trees', 'fairway', 'teebox', 'green2', 'bunker', 'water'];
 
 export const features = img => (img?.features || []).filter(f => f.pts?.length >= 3);
 export const hasMap = img => features(img).length > 0 || img?.green?.outline?.length >= 3;

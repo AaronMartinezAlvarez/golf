@@ -7,7 +7,7 @@ import { renderCourses, renderCourse, renderHole } from './views/courses.js';
 import { renderAnalysis } from './views/analysis.js';
 import { renderSettings } from './views/settings.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.4.0';
 
 const routes = [
   [/^#\/play$/, 'play', (r) => renderPlay(r)],

@@ -5,7 +5,7 @@ export function h(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; }
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'html') el.innerHTML = v;
     else if (v === true) el.setAttribute(k, '');
@@ -87,13 +87,12 @@ export function chips(items, { selected, onSelect, multi = false, className = ''
   const render = () => {
     wrap.replaceChildren(...items.map(it => h('button', {
       class: 'chip' + (sel.has(it.value) ? ' on' : ''), type: 'button',
-      style: it.color ? { '--c': it.color } : null,
       onclick: () => {
         if (multi) { sel.has(it.value) ? sel.delete(it.value) : sel.add(it.value); onSelect?.([...sel]); }
         else { sel.clear(); sel.add(it.value); onSelect?.(it.value); }
         render();
       },
-    }, it.color ? h('i', { class: 'dot' }) : null, it.label)));
+    }, it.color ? h('i', { class: 'dot', style: { '--c': it.color } }) : null, it.label)));
   };
   render();
   wrap.setSelected = v => { sel.clear(); (multi ? v : [v]).forEach(x => sel.add(x)); render(); };

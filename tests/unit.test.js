@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as G from '../js/geom.js';
 import { filterShots, holeStats, targetRelativeSet, relSummary } from '../js/analytics.js';
 import { buildShotsCSV, CSV_COLUMNS } from '../js/backup.js';
-import { scoreTotals } from '../js/model.js';
+import { scoreTotals, teeSets, holeYards, imageTee, roundTeeSet, teeLabel, teeTextColor } from '../js/model.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 // 1000x2000 image, 0.1 yd per px, tee at bottom, flag straight up the screen
@@ -204,4 +204,34 @@ test('smoothed areas, lie and hazard counts', () => {
   assert.equal(effectiveStyle('map', { green: { outline: [] } }), 'photo');
   assert.equal(effectiveStyle(undefined, im), 'map');
   assert.ok(mapShapes(im, 'map').some(s => s.cls === 'f-water'));
+});
+
+test('tee sets: defaults, per-player choice, yards and positions with fallbacks', () => {
+  assert.deepEqual(teeSets({}).map(t => t.id), ['default']);
+  const course = { teeSets: [{ id: 'white', name: 'White', color: '#f8fafc' }, { id: 'red', name: 'Red', color: '#dc2626' }] };
+  const hole = { distanceYds: 127, tees: { white: { yards: 127 }, red: { yards: 91 } } };
+  assert.equal(holeYards(hole, 'red'), 91);
+  assert.equal(holeYards(hole, 'blue'), 127);                 // unknown set falls back to distance
+  assert.equal(holeYards({ distanceYds: 80 }, 'red'), 80);
+  const im = { tee: { x: 0.5, y: 0.9 }, tees: { red: { x: 0.4, y: 0.7 } } };
+  assert.deepEqual(imageTee(im, 'red'), { x: 0.4, y: 0.7 });
+  assert.deepEqual(imageTee(im, 'white'), { x: 0.5, y: 0.9 });   // falls back to the main tee
+  const round = { teeSetId: 'white', playerTees: { p2: 'red', p3: 'gone' } };
+  assert.equal(roundTeeSet(round, 'p1', course), 'white');
+  assert.equal(roundTeeSet(round, 'p2', course), 'red');
+  assert.equal(roundTeeSet(round, 'p3', course), 'white');     // removed set -> round default
+  assert.equal(roundTeeSet({}, 'p1', course), 'white');
+  assert.equal(teeLabel({ name: 'red' }), 'R');
+  assert.equal(teeTextColor('#f8fafc'), '#000'); assert.equal(teeTextColor('#dc2626'), '#fff');
+});
+
+test('CSV export includes the tee set name', () => {
+  const course = { id: 'c1', name: 'C', teeSets: [{ id: 'white', name: 'White' }, { id: 'red', name: 'Red' }] };
+  const base = { courseId: 'c1', holeId: 'h1', imageId: 'img1', playerId: 'p', club: '9', shotType: 'tee', quality: 'good', landing: { x: 0.5, y: 0.2 }, flag: { x: 0.5, y: 0.2 }, tee: { x: 0.5, y: 0.9 } };
+  const csv = buildShotsCSV({ shots: [{ ...base, id: 'a', createdAt: '2026-01-01T00:00:00Z', teeSetId: 'red', teeManual: true }, { ...base, id: 'b', createdAt: '2026-01-02T00:00:00Z' }],
+    courses: [course], holes: [{ id: 'h1', number: 1, par: 3 }], players: [{ id: 'p', name: 'A' }], images: [img] });
+  const rows = csv.trim().split('\r\n').map(r => r.split(','));
+  const i = rows[0].indexOf('tee_set'), j = rows[0].indexOf('tee_manual');
+  assert.equal(rows[1][i], 'Red'); assert.equal(rows[1][j], '1');
+  assert.equal(rows[2][i], 'White'); assert.equal(rows[2][j], '0');   // older shots count as the first set
 });

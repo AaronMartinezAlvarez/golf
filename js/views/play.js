@@ -35,6 +35,16 @@ async function renderStart(root) {
   if (players.length && courses.length) {
     let courseId = s.lastCourseId && courses.some(c => c.id === s.lastCourseId) ? s.lastCourseId : courses[0].id;
     let playerIds = s.mainPlayerId && players.some(p => p.id === s.mainPlayerId) ? [s.mainPlayerId] : [players[0].id];
+    let teeSetId = null;
+    const teeBox = h('div', { class: 'stack' });
+    const renderTees = () => {
+      const sets = M.teeSets(courses.find(c => c.id === courseId));
+      teeSetId = sets.some(t => t.id === teeSetId) ? teeSetId : sets.some(t => t.id === s.lastTeeSetId) ? s.lastTeeSetId : sets[0].id;
+      teeBox.replaceChildren(...(sets.length > 1 ? [h('label', { class: 'lbl' }, 'Tees'),
+        chips(sets.map(t => ({ value: t.id, label: t.name, color: t.color })), { selected: teeSetId, onSelect: v => { teeSetId = v; } }),
+        h('p', { class: 'muted small' }, 'Each player can use different tees: Round menu ☰ › Tees.')] : []));
+    };
+    renderTees();
     const start = h('button', { class: 'btn primary big', onclick: async () => {
       if (!playerIds.length) return toast('Pick at least one player', { kind: 'warn' });
       const holes = await M.listHoles(courseId);
@@ -42,18 +52,18 @@ async function renderStart(root) {
       // keep main player first, then the order players were picked
       const ordered = players.map(p => p.id).filter(id => playerIds.includes(id));
       if (ordered.includes(s.mainPlayerId)) ordered.splice(ordered.indexOf(s.mainPlayerId), 1), ordered.unshift(s.mainPlayerId);
-      await M.startRound({ courseId, playerIds: ordered });
-      await M.saveSettings({ lastCourseId: courseId });
+      await M.startRound({ courseId, playerIds: ordered, teeSetId });
+      await M.saveSettings({ lastCourseId: courseId, lastTeeSetId: teeSetId });
       renderPlay(root);
     } }, 'Start round');
     page.append(h('div', { class: 'card stack' }, h('h3', {}, 'New round'),
       courses.length > 1 ? [h('label', { class: 'lbl' }, 'Course'),
-        chips(courses.map(c => ({ value: c.id, label: c.name })), { selected: courseId, onSelect: v => { courseId = v; } })]
+        chips(courses.map(c => ({ value: c.id, label: c.name })), { selected: courseId, onSelect: v => { courseId = v; renderTees(); } })]
         : h('p', { class: 'muted' }, courses[0].name),
       h('label', { class: 'lbl' }, 'Players'),
       chips(players.map(p => ({ value: p.id, label: p.name + (p.id === s.mainPlayerId ? ' ★' : ''), color: p.color })),
         { multi: true, selected: playerIds, onSelect: v => { playerIds = v; } }),
-      start));
+      teeBox, start));
   }
 
   if (rounds.length) {
@@ -83,6 +93,7 @@ async function renderRecorder(root, round) {
     clubByPlayer: { ...(s.lastClubByPlayer || {}) },
     club: null, shotType: 'tee', quality: 'good',
     pending: null, mode: 'record', moving: null, img: null, flag: { pos: null, manual: false }, shots: [],
+    teeSet: null, tee: { pos: null, manual: false }, otherTees: [],
   };
 
   root.replaceChildren();
@@ -112,9 +123,14 @@ async function renderRecorder(root, round) {
     s.mapStyle = order[(order.indexOf(cur) + 1) % 3];
     await M.saveSettings({ mapStyle: s.mapStyle }); renderMap();
   } });
-  const fabs = h('div', { class: 'fabs' }, styleBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
+  const teeBtn = h('button', { class: 'fab', onclick: toggleTeeMode }, 'T Tee');
+  const teeBarText = h('span', {});
+  const teeBar = h('div', { class: 'flag-bar tee-bar hidden' }, teeBarText,
+    h('button', { class: 'btn small', onclick: resetTee }, 'Course tee'),
+    h('button', { class: 'btn small primary', onclick: toggleTeeMode }, 'Done'));
+  const fabs = h('div', { class: 'fabs' }, styleBtn, teeBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
   const noImg = h('div', { class: 'no-img hidden' });
-  mapBox.append(noImg, hint, fabs, flagBar);
+  mapBox.append(noImg, hint, fabs, flagBar, teeBar);
   const mv = new MapView(mapBox, { onTap, onSelect, onDragEnd });
 
   // controls
@@ -133,9 +149,9 @@ async function renderRecorder(root, round) {
 
   function renderPlayers() {
     playerRow.replaceChildren(...players.map(p => h('button', {
-      class: 'chip big' + (p.id === st.playerId ? ' on' : ''), style: { '--c': p.color },
-      onclick: () => { st.playerId = p.id; M.saveSettings({ lastPlayerId: p.id }); chooseClub().then(() => { renderPlayers(); renderClubs(); renderMap(); }); },
-    }, h('i', { class: 'dot' }), p.name)));
+      class: 'chip big' + (p.id === st.playerId ? ' on' : ''),
+      onclick: async () => { st.playerId = p.id; M.saveSettings({ lastPlayerId: p.id }); await chooseClub(); await loadTee(); renderTitle(); renderPlayers(); renderClubs(); renderMap(); },
+    }, h('i', { class: 'dot', style: { '--c': p.color } }), p.name)));
   }
   function renderClubs() {
     const clubs = [...new Set([...s.clubs])];
@@ -165,7 +181,11 @@ async function renderRecorder(root, round) {
       mv.setStyle(style);
       styleBtn.textContent = { map: '🗺 Map', photo: '📷 Photo', both: '◐ Both' }[style];
       styleBtn.classList.toggle('hidden', !hasMap(img));
-      if (img.tee) items.push({ kind: 'tee', ...img.tee });
+      for (const o of st.otherTees) if (o.pos) items.push({ kind: 'tee', id: 'tee-' + o.set.id, ...o.pos, dim: true, color: o.set.color, textColor: M.teeTextColor(o.set.color), label: M.teeLabel(o.set) });
+      if (st.tee.pos) {
+        const set = M.teeSetById(course, st.teeSet);
+        items.push({ kind: 'tee', id: 'tee', ...st.tee.pos, manual: st.tee.manual, draggable: st.mode === 'tee', color: set.color, textColor: M.teeTextColor(set.color), label: M.teeLabel(set) });
+      }
       for (const sh of st.shots) {
         if (st.moving && sh.id === st.moving.id) continue;
         const p = allPlayers.find(x => x.id === sh.playerId);
@@ -176,11 +196,13 @@ async function renderRecorder(root, round) {
       if (st.pending && st.mode === 'record') items.push({ kind: 'pending', id: 'pending', ...st.pending, color: players.find(p => p.id === st.playerId)?.color, draggable: true });
     }
     mv.setLayers({ shapes, items });
-    hint.textContent = !img ? '' : st.mode === 'flag' ? '' : st.moving ? '' : st.pending ? 'Drag to adjust, then Save' :
+    hint.textContent = !img ? '' : st.mode === 'flag' || st.mode === 'tee' ? '' : st.moving ? '' : st.pending ? 'Drag to adjust, then Save' :
       st.flag.pos && !st.flag.manual ? 'Tap where ball finished · flag at green centre' : 'Tap where the ball finished';
     hint.classList.toggle('hidden', !hint.textContent);
     flagBtn.classList.toggle('on', st.flag.manual);
     flagBtn.classList.toggle('hidden', !img || !(img.green?.center || st.flag.pos));
+    teeBtn.classList.toggle('on', st.tee.manual);
+    teeBtn.classList.toggle('hidden', !img);
   }
 
   async function loadHole() {
@@ -188,10 +210,10 @@ async function renderRecorder(root, round) {
     round.currentHoleId = hl.id;
     M.saveRound(round);
     st.pending = null; st.mode = 'record'; st.moving = null;
-    flagBar.classList.add('hidden'); controls.classList.remove('hidden'); moveBar.classList.add('hidden');
-    title.replaceChildren(h('b', {}, `Hole ${hl.number}`), h('span', {}, ` · Par ${hl.par}${hl.distanceYds ? ' · ' + hl.distanceYds + ' yd' : ''}`));
+    flagBar.classList.add('hidden'); teeBar.classList.add('hidden'); controls.classList.remove('hidden'); moveBar.classList.add('hidden');
     st.img = hl.imageId ? await M.getImage(hl.imageId) : null;
     st.flag = await M.effectiveFlag(round.id, hl.id, st.img);
+    await loadTee(); renderTitle();
     st.shots = (await M.shotsForRound(round.id)).filter(x => x.holeId === hl.id && x.imageId === st.img?.id);
     noImg.classList.toggle('hidden', !!st.img);
     mv.img.classList.toggle('hidden', !st.img);
@@ -200,6 +222,26 @@ async function renderRecorder(root, round) {
       h('a', { class: 'btn small', href: `#/hole/${hl.id}` }, 'Set up this hole'));
     await chooseClub();
     renderPlayers(); renderClubs(); renderMap();
+  }
+
+  function renderTitle() {
+    const hl = hole(), yd = M.holeYards(hl, st.teeSet), sets = M.teeSets(course);
+    const set = M.teeSetById(course, st.teeSet);
+    title.replaceChildren(h('b', {}, `Hole ${hl.number}`),
+      sets.length > 1 ? h('span', { class: 'tee-badge', title: set.name + ' tees', style: { '--c': set.color, '--t': M.teeTextColor(set.color) } }, M.teeLabel(set)) : null,
+      h('span', {}, `${sets.length > 1 ? ' ' : ' · '}Par ${hl.par}${yd ? ' · ' + yd + ' yd' : ''}`));
+  }
+  // Tee used today by the selected player's tee set, plus dimmed markers for other players' tee sets.
+  async function loadTee() {
+    const hl = hole();
+    st.teeSet = M.roundTeeSet(round, st.playerId, course);
+    st.tee = await M.effectiveTee(round.id, hl.id, st.img, st.teeSet);
+    const others = [...new Set(round.playerIds.map(id => M.roundTeeSet(round, id, course)))].filter(id => id !== st.teeSet);
+    st.otherTees = [];
+    for (const id of others) {
+      const t = await M.effectiveTee(round.id, hl.id, st.img, id);
+      if (t.pos && !(t.pos.x === st.tee.pos?.x && t.pos.y === st.tee.pos?.y)) st.otherTees.push({ set: M.teeSetById(course, id), pos: t.pos });
+    }
   }
 
   function goHole(i) {
@@ -211,6 +253,7 @@ async function renderRecorder(root, round) {
   function onTap(n) {
     if (!st.img) return;
     if (st.mode === 'flag') { st.flag = { pos: n, manual: true }; persistFlag(); renderMap(); return; }
+    if (st.mode === 'tee') { st.tee = { pos: n, manual: true }; persistTee(); renderMap(); return; }
     if (st.mode !== 'record') return;
     st.pending = n; renderMap(); updateSave();
   }
@@ -222,16 +265,34 @@ async function renderRecorder(root, round) {
   function onDragEnd(item) {
     if (item.id === 'pending') { st.pending = { x: item.x, y: item.y }; updateSave(); }
     else if (item.id === 'flag') { st.flag = { pos: { x: item.x, y: item.y }, manual: true }; persistFlag(); renderMap(); }
+    else if (item.id === 'tee') { st.tee = { pos: { x: item.x, y: item.y }, manual: true }; persistTee(); renderMap(); }
     else if (item.id === 'moving') st.moving.landing = { x: item.x, y: item.y };
   }
 
   async function persistFlag() { await M.setRoundFlag(round.id, hole().id, st.img.id, st.flag.manual ? st.flag.pos : null); }
   function toggleFlagMode() {
+    if (st.mode === 'tee') toggleTeeMode();
     st.mode = st.mode === 'flag' ? 'record' : 'flag';
     flagBar.classList.toggle('hidden', st.mode !== 'flag');
     controls.classList.toggle('hidden', st.mode === 'flag');
     renderMap();
     if (st.mode === 'record') toast(st.flag.manual ? 'Flag set for this hole in this round' : 'Using green centre as flag');
+  }
+  async function persistTee() { await M.setRoundTee(round.id, hole().id, st.img.id, st.teeSet, st.tee.manual ? st.tee.pos : null); }
+  function toggleTeeMode() {
+    if (st.mode === 'flag') toggleFlagMode();
+    st.mode = st.mode === 'tee' ? 'record' : 'tee';
+    st.pending = null;
+    const set = M.teeSetById(course, st.teeSet);
+    teeBarText.textContent = `Drag the ${M.teeSets(course).length > 1 ? set.name + ' ' : ''}tee or tap where you teed off today`;
+    teeBar.classList.toggle('hidden', st.mode !== 'tee');
+    controls.classList.toggle('hidden', st.mode === 'tee');
+    renderMap(); updateSave();
+    if (st.mode === 'record') toast(st.tee.manual ? 'Tee moved for this hole in this round' : st.tee.pos ? 'Using the course tee' : 'No tee marked for this hole');
+  }
+  async function resetTee() {
+    st.tee = { pos: M.imageTee(st.img, st.teeSet), manual: false };
+    await persistTee(); renderMap();
   }
   async function resetFlag() {
     st.flag = { pos: st.img.green?.center || null, manual: false };
@@ -244,7 +305,7 @@ async function renderRecorder(root, round) {
     const shot = await M.saveShot({
       courseId: round.courseId, holeId: hl.id, roundId: round.id, imageId: st.img.id, playerId: st.playerId,
       club: st.club, shotType: st.shotType, quality: st.quality, landing: st.pending, source: 'manual', gps: null,
-      flag: st.flag.pos, flagManual: st.flag.manual, tee: st.img.tee || null, notes: '',
+      flag: st.flag.pos, flagManual: st.flag.manual, tee: st.tee.pos || null, teeManual: st.tee.manual, teeSetId: st.teeSet, notes: '',
     });
     st.clubByPlayer[st.playerId] = st.club;
     M.saveSettings({ lastClubByPlayer: st.clubByPlayer, lastPlayerId: st.playerId });
@@ -315,8 +376,24 @@ async function renderRecorder(root, round) {
       h('p', { class: 'muted' }, `${course?.name || ''} · started ${fmtDate(round.startedAt, true)}`),
       h('button', { class: 'btn big', onclick: () => { sh.close(); navigate(`#/round/${round.id}`); } }, 'Scorecard'),
       h('button', { class: 'btn big', onclick: () => { sh.close(); editPlayers(); } }, 'Add or remove players'),
+      M.teeSets(course).length > 1 ? h('button', { class: 'btn big', onclick: () => { sh.close(); editTees(); } }, 'Tees') : null,
       h('button', { class: 'btn big', onclick: async () => { sh.close(); await M.saveSettings({ activeRoundId: null }); navigate('#/play', true); } }, 'Pause round (resume later)'),
       h('button', { class: 'btn primary big', onclick: () => { sh.close(); finish(); } }, 'Finish round')));
+  }
+
+  function editTees() {
+    const sets = M.teeSets(course);
+    const pick = {};
+    for (const p of players) pick[p.id] = M.roundTeeSet(round, p.id, course);
+    const sh = sheet('Tees in this round', h('div', { class: 'stack' },
+      ...players.map(p => h('div', { class: 'stack' }, h('b', {}, p.name),
+        chips(sets.map(t => ({ value: t.id, label: t.name, color: t.color })), { selected: pick[p.id], onSelect: v => { pick[p.id] = v; } }))),
+      h('p', { class: 'muted small' }, 'Shots already saved keep the tee they were hit from.'),
+      h('button', { class: 'btn primary big', onclick: async () => {
+        round.playerTees = { ...pick };
+        await M.saveRound(round); sh.close();
+        await loadTee(); renderTitle(); renderMap();
+      } }, 'Save')));
   }
 
   async function editPlayers() {

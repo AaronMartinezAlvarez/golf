@@ -90,7 +90,7 @@ export async function exportBackupFile() {
 // ----------------------------------------------------------------------- CSV
 export const CSV_COLUMNS = ['shot_id', 'datetime_utc', 'round_id', 'course', 'hole_number', 'hole_par', 'hole_distance_yds',
   'player', 'club', 'shot_type', 'quality', 'coord_source', 'image_id', 'image_width_px', 'image_height_px',
-  'landing_x_norm', 'landing_y_norm', 'flag_x_norm', 'flag_y_norm', 'flag_manual', 'tee_x_norm', 'tee_y_norm',
+  'landing_x_norm', 'landing_y_norm', 'flag_x_norm', 'flag_y_norm', 'flag_manual', 'tee_set', 'tee_manual', 'tee_x_norm', 'tee_y_norm',
   'on_green', 'gir', 'lie', 'scale_status', 'yards_per_px', 'tee_to_flag_yds', 'tee_to_landing_yds', 'landing_to_flag_yds',
   'lateral_yds_right_pos', 'long_yds_past_pos', 'gps_lat', 'gps_lon', 'gps_accuracy_m', 'notes'];
 
@@ -117,7 +117,9 @@ export function buildShotsCSV({ shots, courses, holes, players, images }) {
       club: s.club, shot_type: s.shotType, quality: s.quality, coord_source: s.source, image_id: s.imageId,
       image_width_px: img?.width, image_height_px: img?.height,
       landing_x_norm: s.landing?.x, landing_y_norm: s.landing?.y, flag_x_norm: s.flag?.x, flag_y_norm: s.flag?.y,
-      flag_manual: s.flagManual ? 1 : 0, tee_x_norm: s.tee?.x, tee_y_norm: s.tee?.y,
+      flag_manual: s.flagManual ? 1 : 0,
+      tee_set: (() => { const ts = C.get(s.courseId)?.teeSets || []; return (ts.find(t => t.id === s.teeSetId) || (ts.length ? ts[0] : null))?.name ?? null; })(),
+      tee_manual: s.teeManual ? 1 : 0, tee_x_norm: s.tee?.x, tee_y_norm: s.tee?.y,
       on_green: onGreen == null ? 'no_green_outline' : onGreen ? 1 : 0,
       lie: img ? lieOf(s.landing, img) : null,
       gir: (() => { const g = isGIRShot(s, h.par, onGreen); return g == null ? '' : g ? 1 : 0; })(),
@@ -177,7 +179,15 @@ export async function importCourseFile(obj) {
     const mine = await db.get('holes', h.id);
     ops.push({ store: 'holes', put: { ...h, ...(mine ? { createdAt: mine.createdAt } : {}) } });
   }
-  for (const i of obj.images) ops.push({ store: 'images', put: { ...i, data: base64ToBuf(i.data) } });
+  // Never replace an image that already has shots on this phone (shot positions are tied to its pixels).
+  const usedImgs = new Set((await db.getByIndex('shots', 'courseId', obj.course.id)).map(s => s.imageId));
+  for (const i of obj.images) {
+    if (!usedImgs.has(i.id)) ops.push({ store: 'images', put: { ...i, data: base64ToBuf(i.data) } });
+  }
+  // Remove this course's old images that the new version replaced and no shot uses.
+  const keep = new Set(obj.images.map(i => i.id));
+  for (const old of await db.getByIndex('images', 'courseId', obj.course.id))
+    if (!keep.has(old.id) && !usedImgs.has(old.id)) ops.push({ store: 'images', del: old.id });
   await db.batch(ops);
   return { updated: !!existing, holes: obj.holes.length, images: obj.images.length, name: obj.course.name };
 }

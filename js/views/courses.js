@@ -70,7 +70,7 @@ export async function renderCourse(root, courseId) {
     return h('a', { class: 'list-item hole-item', href: `#/hole/${hl.id}` },
       img ? h('img', { class: 'thumb', src: imageURL(img), alt: '' }) : h('div', { class: 'thumb empty' }, '?'),
       h('div', { class: 'grow' }, h('b', {}, `Hole ${hl.number}${hl.name ? ' · ' + hl.name : ''}`),
-        h('div', { class: 'muted' }, `Par ${hl.par}${hl.distanceYds ? ' · ' + hl.distanceYds + ' yd' : ''}`),
+        h('div', { class: 'muted' }, `Par ${hl.par}${yardsText(course, hl)}`),
         h('div', { class: 'tags' }, ['image', 'tee', 'green', 'outline', 'map', 'scale'].map(t => h('span', { class: 'tag' + (flags.includes(t) ? ' ok' : '') }, t)))),
       h('span', {}, '›'));
   }));
@@ -81,6 +81,7 @@ export async function renderCourse(root, courseId) {
     h('div', { class: 'card stack' }, h('b', {}, 'Add hole images'),
       h('p', { class: 'muted' }, 'Open a hole below to add its picture, or import several holes from one big image (e.g. a scorecard or course map screenshot). For a PDF, take a screenshot of the page on your iPhone first.'),
       h('button', { class: 'btn', onclick: () => importMulti(course, holes) }, 'Import holes from one image')),
+    teeSetsCard(root, course),
     h('div', { class: 'card stack' }, h('b', {}, 'Share this course'),
       h('p', { class: 'muted' }, 'Creates a file with the course set-up only (no players, rounds or shots). Send it to a friend; they open the app and tap Courses → Import a shared course.'),
       h('button', { class: 'btn', onclick: async e => {
@@ -104,11 +105,66 @@ export async function renderCourse(root, courseId) {
     } }, 'Delete course')));
 }
 
+function yardsText(course, hl) {
+  const sets = course.teeSets || [];
+  if (sets.length > 1) {
+    const parts = sets.map(t => { const y = M.holeYards(hl, t.id); return y ? `${t.name} ${y}` : null; }).filter(Boolean);
+    return parts.length ? ' · ' + parts.join(' · ') + ' yd' : '';
+  }
+  return hl.distanceYds ? ' · ' + hl.distanceYds + ' yd' : '';
+}
+
+const colorChips = (sel, onSelect) => chips(Object.entries(M.TEE_COLORS).map(([k, c]) => ({ value: c, label: k[0].toUpperCase() + k.slice(1), color: c })), { selected: sel, onSelect });
+
+function teeSetsCard(root, course) {
+  const sets = course.teeSets || [];
+  const save = async () => { await M.saveCourse(course); renderCourse(root, course.id); };
+  const edit = t => {
+    const name = h('input', { class: 'input', value: t.name });
+    let color = t.color;
+    const sh = sheet('Tee set', h('div', { class: 'stack' }, name, h('label', { class: 'lbl' }, 'Colour'), colorChips(color, v => { color = v; }),
+      h('button', { class: 'btn primary big', onclick: async () => { t.name = name.value.trim() || t.name; t.color = color; sh.close(); await save(); } }, 'Save'),
+      sets.length > 1 ? h('button', { class: 'btn danger', onclick: async () => {
+        const ok = await confirmDialog({ title: `Remove ${t.name} tees?`, message: 'Shots already recorded keep their tee position. Tee positions and yardages for this set are no longer used.', confirmText: 'Remove', danger: true });
+        if (!ok) return;
+        course.teeSets = sets.filter(x => x !== t); if (course.teeSets.length < 2) course.teeSets = course.teeSets.length ? course.teeSets : null;
+        sh.close(); await save();
+      } }, 'Remove tee set') : null));
+  };
+  const add = () => {
+    const first = !sets.length;
+    const cur = h('input', { class: 'input', value: 'White' }), nw = h('input', { class: 'input', value: first ? 'Red' : '' , placeholder: 'e.g. Red' });
+    let color = M.TEE_COLORS.red;
+    const sh = sheet('Add tee set', h('div', { class: 'stack' },
+      first ? [h('label', { class: 'lbl' }, 'Name of the tees you have set up so far'), cur] : null,
+      h('label', { class: 'lbl' }, 'New tees'), nw, colorChips(color, v => { color = v; }),
+      h('p', { class: 'muted small' }, 'Then open each hole, pick the new tees under "Tee", and tap where that tee box is. Until you do, the other tee is used.'),
+      h('button', { class: 'btn primary big', onclick: async () => {
+        if (!nw.value.trim()) { nw.classList.add('bad'); return; }
+        const list = first ? [{ id: M.uid(), name: cur.value.trim() || 'Main', color: M.TEE_COLORS.white }] : [...sets];
+        list.push({ id: M.uid(), name: nw.value.trim(), color });
+        course.teeSets = list; sh.close(); await save();
+      } }, 'Add')));
+  };
+  return h('div', { class: 'card stack' }, h('b', {}, 'Tees'),
+    sets.length ? h('div', { class: 'chips' }, sets.map(t => h('button', { class: 'chip', onclick: () => edit(t) }, h('i', { class: 'dot', style: { '--c': t.color } }), t.name)))
+      : h('p', { class: 'muted' }, 'One set of tees. Add another (e.g. Red) if you play from different tees.'),
+    h('button', { class: 'btn', onclick: add }, '+ Add tee set'));
+}
+
 // ---------------------------------------------------------------- hole setup
 export async function renderHole(root, holeId) {
   const hole = await M.getHole(holeId);
   if (!hole) return root.replaceChildren(h('div', { class: 'page' }, 'Hole not found.'));
   let img = hole.imageId ? await M.getImage(hole.imageId) : null;
+  const course = await M.getCourse(hole.courseId);
+  const sets = M.teeSets(course), multiTee = sets.length > 1;
+  let teeEdit = sets[0].id;
+  const getTee = id => multiTee ? M.imageTee(img, id) : img.tee;
+  const setTee = (id, p) => {
+    if (multiTee) { img.tees = { ...(img.tees || {}), [id]: p }; if (id === sets[0].id) img.tee = p; }
+    else img.tee = p;
+  };
   let mode = 'tee';
   let scaleA = null, scaleB = null, draftYards = null, draftConf = null;
 
@@ -127,12 +183,18 @@ export async function renderHole(root, holeId) {
     h('input', { class: 'input', type: 'number', inputmode: 'numeric', value: val ?? '', ...attrs, onchange: e => onc(e.target.value) }));
   const fields = h('div', { class: 'grid3' },
     num('Par', hole.par, async v => { hole.par = Math.max(1, parseInt(v) || 3); await M.saveHole(hole); }, { min: 1, max: 7 }),
-    num('Distance (yd)', hole.distanceYds, async v => { hole.distanceYds = parseFloat(v) > 0 ? parseFloat(v) : null; await M.saveHole(hole); }),
+    multiTee ? null : num('Distance (yd)', hole.distanceYds, async v => { hole.distanceYds = parseFloat(v) > 0 ? parseFloat(v) : null; await M.saveHole(hole); }),
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { class: 'input', value: hole.name || '', placeholder: 'optional', onchange: async e => { hole.name = e.target.value.trim(); await M.saveHole(hole); } })));
 
+  const teeYards = multiTee ? h('div', { class: 'grid3' }, sets.map((t, i) => num(`${t.name} (yd)`, M.holeYards(hole, t.id), async v => {
+    const y = parseFloat(v) > 0 ? parseFloat(v) : null;
+    hole.tees = { ...(hole.tees || {}), [t.id]: { ...(hole.tees?.[t.id] || {}), yards: y } };
+    if (i === 0) hole.distanceYds = y;
+    await M.saveHole(hole);
+  }))) : null;
   const page = h('div', { class: 'page' },
     h('a', { class: 'back', href: `#/course/${hole.courseId}` }, '‹ Course'),
-    h('h1', {}, `Hole ${hole.number}`), fields, fileIn);
+    h('h1', {}, `Hole ${hole.number}`), fields, teeYards, fileIn);
   root.replaceChildren(page);
 
   if (!img) {
@@ -149,8 +211,9 @@ export async function renderHole(root, holeId) {
   const help = h('p', { class: 'help' });
   const mapBox = h('div', { class: 'setup-map' });
   const tools = h('div', { class: 'row gap wrap' });
+  const teePick = multiTee ? chips(sets.map(t => ({ value: t.id, label: t.name, color: t.color })), { selected: teeEdit, onSelect: v => { teeEdit = v; render(); } }) : null;
   const scaleBox = h('div', { class: 'card stack hidden' });
-  page.append(modeSeg, help, mapBox, tools, scaleBox,
+  page.append(modeSeg, ...(teePick ? [teePick] : []), help, mapBox, tools, scaleBox,
     h('div', { class: 'row gap', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => fileIn.click() }, 'Replace image')));
   const mv = new MapView(mapBox, { onTap, onDragEnd });
   await mv.setImage(imageURL(img), img.width, img.height);
@@ -158,7 +221,7 @@ export async function renderHole(root, holeId) {
   async function persist() { await M.saveImage(img); }
 
   function onTap(n) {
-    if (mode === 'tee') img.tee = n;
+    if (mode === 'tee') setTee(teeEdit, n);
     else if (mode === 'green') img.green.center = n;
     else if (mode === 'outline') img.green.outline = [...(img.green.outline || []), n];
     else if (mode === 'scale') { if (!scaleA) scaleA = n; else if (!scaleB) scaleB = n; else return; }
@@ -167,7 +230,7 @@ export async function renderHole(root, holeId) {
     render();
   }
   function onDragEnd(it) {
-    if (it.id === 'tee') img.tee = { x: it.x, y: it.y };
+    if (it.id === 'tee') setTee(teeEdit, { x: it.x, y: it.y });
     else if (it.id === 'green') img.green.center = { x: it.x, y: it.y };
     else if (it.id?.startsWith('v')) img.green.outline[+it.id.slice(1)] = { x: it.x, y: it.y };
     else if (it.id?.startsWith('d')) drawing.pts[+it.id.slice(1)] = { x: it.x, y: it.y };
@@ -196,7 +259,13 @@ export async function renderHole(root, holeId) {
       }
     }
     if (mode === 'outline') ol.forEach((p, i) => items.push({ kind: 'vertex', id: 'v' + i, ...p, draggable: true }));
-    if (img.tee) items.push({ kind: mode === 'tee' ? 'handle' : 'tee', id: 'tee', label: 'Tee', ...img.tee, draggable: mode === 'tee' });
+    teePick?.classList.toggle('hidden', mode !== 'tee');
+    for (const t of sets) {
+      const p = getTee(t.id), cur = t.id === teeEdit;
+      if (!p || (!cur && multiTee && !img.tees?.[t.id] && t.id !== sets[0].id)) continue;
+      if (cur && mode === 'tee') items.push({ kind: 'handle', id: 'tee', label: multiTee ? t.name : 'Tee', ...p, draggable: true });
+      else items.push({ kind: 'tee', id: 'tee-' + t.id, ...p, color: multiTee ? t.color : '#fff', textColor: M.teeTextColor(multiTee ? t.color : '#fff'), label: multiTee ? M.teeLabel(t) : 'T', dim: mode === 'tee' });
+    }
     if (img.green.center) items.push({ kind: mode === 'green' ? 'handle' : 'green', id: 'green', label: 'Green', ...img.green.center, draggable: mode === 'green' });
     if (mode === 'scale') {
       if (scaleA && scaleB) shapes.push({ type: 'line', pts: [scaleA, scaleB], cls: 'scale-line' });
@@ -206,7 +275,7 @@ export async function renderHole(root, holeId) {
     mv.setLayers({ shapes, items });
 
     help.textContent = {
-      tee: 'Tap where the tee is. Drag to adjust.',
+      tee: multiTee ? 'Pick the tees, then tap the spot you usually tee off from. Drag to adjust.' : 'Tap where the tee is. Drag to adjust.',
       green: 'Tap the middle of the green. This is the default flag position.',
       outline: 'Tap around the edge of the green, point by point (6–12 points is plenty). Drag points to adjust.',
       areas: 'Pick a type, then tap around its edge (5–12 points; the outline is smoothed). Tap Finish shape. Do one shape per bunker or pond.',

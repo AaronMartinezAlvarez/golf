@@ -150,9 +150,32 @@ export async function imagesForHole(hole) {
 }
 
 // -------------------------------------------------------------------- rounds
-export async function startRound({ courseId, playerIds }) {
+// ------------------------------------------------------------------ tee sets
+// course.teeSets: [{id, name, color}]. hole.tees: {setId: {yards, hcp}}.
+// image.tees: {setId: {x,y}} (image.tee is kept as the first set's tee for older data).
+export const TEE_COLORS = { white: '#f8fafc', red: '#dc2626', blue: '#2563eb', yellow: '#facc15', black: '#111827', gold: '#ca8a04', green: '#16a34a' };
+export function teeSets(course) {
+  return course?.teeSets?.length ? course.teeSets : [{ id: 'default', name: 'Tee', color: '#ffffff' }];
+}
+export function teeLabel(set) { return (set?.name || 'T').trim().charAt(0).toUpperCase() || 'T'; }
+export function teeTextColor(color) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(color || '');
+  if (!m) return '#000';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#000' : '#fff';
+}
+export function teeSetById(course, id) { const sets = teeSets(course); return sets.find(t => t.id === id) || sets[0]; }
+export function holeYards(hole, setId) { return hole?.tees?.[setId]?.yards ?? hole?.distanceYds ?? null; }
+export function imageTee(img, setId) { return img?.tees?.[setId] || img?.tee || null; }
+export function roundTeeSet(round, playerId, course) {
+  const sets = teeSets(course);
+  const want = round?.playerTees?.[playerId] || round?.teeSetId;
+  return sets.some(t => t.id === want) ? want : sets[0].id;
+}
+
+export async function startRound({ courseId, playerIds, teeSetId = null, playerTees = {} }) {
   const holes = await listHoles(courseId);
-  const r = { id: uid(), courseId, playerIds, startedAt: now(), finishedAt: null,
+  const r = { id: uid(), courseId, playerIds, teeSetId, playerTees, startedAt: now(), finishedAt: null,
     currentHoleId: holes[0]?.id || null, updatedAt: now() };
   await db.put('rounds', r);
   const s = await getSettings();
@@ -188,9 +211,25 @@ export async function getRoundHole(roundId, holeId) {
   return db.get('roundHoles', roundId + ':' + holeId);
 }
 export async function setRoundFlag(roundId, holeId, imageId, flag) {
-  const rec = { id: roundId + ':' + holeId, roundId, holeId, imageId, flag, manual: !!flag, updatedAt: now() };
+  const old = await getRoundHole(roundId, holeId);
+  const rec = { ...(old?.imageId === imageId ? old : {}), id: roundId + ':' + holeId, roundId, holeId, imageId, flag, manual: !!flag, updatedAt: now() };
   await db.put('roundHoles', rec);
   return rec;
+}
+/** Tee position actually used today for a tee set (null = reset to the course default). */
+export async function setRoundTee(roundId, holeId, imageId, setId, pos) {
+  const old = await getRoundHole(roundId, holeId);
+  const base = old?.imageId === imageId ? old : { flag: null, manual: false };
+  const tees = { ...(base.tees || {}) };
+  if (pos) tees[setId] = pos; else delete tees[setId];
+  const rec = { ...base, id: roundId + ':' + holeId, roundId, holeId, imageId, tees, updatedAt: now() };
+  await db.put('roundHoles', rec);
+  return rec;
+}
+export async function effectiveTee(roundId, holeId, img, setId) {
+  const rh = roundId ? await getRoundHole(roundId, holeId) : null;
+  if (rh && rh.imageId === img?.id && rh.tees?.[setId]) return { pos: rh.tees[setId], manual: true };
+  return { pos: imageTee(img, setId), manual: false };
 }
 /** Effective flag for a round/hole on a given image: {pos, manual} or {pos:null}. */
 export async function effectiveFlag(roundId, holeId, img) {

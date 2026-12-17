@@ -238,7 +238,7 @@ export class MapView {
             <line x1="0" y1="0" x2="0" y2="-30"/><path d="M0,-30 L18,-24 L0,-18 Z"/><circle r="3.5"/></g>`);
           break;
         case 'tee':
-          parts.push(`<g class="m-tee" transform="translate(${x},${y})"><rect x="-8" y="-8" width="16" height="16" rx="3"/><text y="4">T</text></g>`);
+          parts.push(`<g class="m-tee${it.dim ? ' dim' : ''}${it.manual ? ' manual' : ''}" transform="translate(${x},${y})" style="--c:${it.color || '#fff'};--t:${it.textColor || '#000'}">${it.draggable ? '<circle r="22" class="halo"/>' : ''}<rect x="-8" y="-8" width="16" height="16" rx="3"/><text y="4">${it.label || 'T'}</text></g>`);
           break;
         case 'green':
           parts.push(`<g class="m-green" transform="translate(${x},${y})"><circle r="7"/><path d="M-11,0H11M0,-11V11"/></g>`);
