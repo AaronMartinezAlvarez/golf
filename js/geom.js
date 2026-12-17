@@ -9,9 +9,11 @@
 //  * Yards are only produced when the image has a scale calibration
 //    (yardsPerPx). Otherwise distance functions return null.
 
+// Points may lie a little outside the image (big misses marked beyond the picture edge).
+export const NORM_MARGIN = 1;
 export function isValidNorm(p) {
   return !!p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
-    p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+    p.x >= -NORM_MARGIN && p.x <= 1 + NORM_MARGIN && p.y >= -NORM_MARGIN && p.y <= 1 + NORM_MARGIN;
 }
 
 export function toPx(p, img) {

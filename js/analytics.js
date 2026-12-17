@@ -80,14 +80,15 @@ export function groupStats(shots, img, keyFn, par = null) {
 
 /**
  * Target-relative eligibility (across holes). Returns {eligible:[{shot, lat, long}], excluded:{reason: count}}.
- * Requires: manually positioned flag, tee point, scale-calibrated image.
+ * Requires: tee point, scale-calibrated image, and (when onlyMovedFlags) a manually positioned flag.
+ * With all flags, shots without a moved flag are measured to the green centre.
  */
-export function targetRelativeSet(shots, imagesById) {
+export function targetRelativeSet(shots, imagesById, { onlyMovedFlags = true } = {}) {
   const eligible = [], excluded = {};
   const ex = r => { excluded[r] = (excluded[r] || 0) + 1; };
   for (const s of shots) {
     const img = imagesById.get(s.imageId);
-    if (!s.flagManual) { ex('Flag not moved (default green centre)'); continue; }
+    if (onlyMovedFlags && !s.flagManual) { ex('Flag not moved (default green centre)'); continue; }
     if (!img) { ex('Hole image missing'); continue; }
     if (!s.tee) { ex('No tee marked on hole image'); continue; }
     if (!yardsPerPx(img)) { ex('Hole image has no scale calibration'); continue; }

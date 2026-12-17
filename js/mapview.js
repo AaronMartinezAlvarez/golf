@@ -17,7 +17,10 @@ const DRAG_R = 26;        // touch radius for draggable markers, px
 const SEL_R = 16;         // touch radius for selecting shot markers, px
 
 export class MapView {
-  constructor(container, { onTap, onSelect, onDragEnd, onViewChange } = {}) {
+  /** minZoom: smallest zoom as a fraction of "fit" (below 1 lets you zoom out past the image).
+   *  outside: how far beyond the image edge (fraction of its size) taps and drags are accepted. */
+  constructor(container, { onTap, onSelect, onDragEnd, onDrag, onViewChange, minZoom = 1, outside = 0 } = {}) {
+    this.minZoom = minZoom; this.outside = outside;
     this.el = container;
     this.el.classList.add('mapview');
     this.stage = document.createElement('div');
@@ -29,7 +32,7 @@ export class MapView {
     this.svg = document.createElementNS(SVGNS, 'svg');
     this.svg.classList.add('map-overlay');
     this.el.append(this.stage, this.svg);
-    this.cb = { onTap, onSelect, onDragEnd, onViewChange };
+    this.cb = { onTap, onSelect, onDragEnd, onDrag, onViewChange };
     this.layers = { shapes: [], items: [] };
     this.iw = 0; this.ih = 0;
     this.s = 1; this.tx = 0; this.ty = 0; this.fit = 1;
@@ -70,10 +73,28 @@ export class MapView {
     this.tx = (cw - this.iw * this.s) / 2;
     this.ty = (ch - this.ih * this.s) / 2;
     this._apply();
+    if (this._fitPts) this.fitPoints(this._fitPts);
+  }
+
+  /** Zoom out (never in) so the whole image plus these norm points are visible. */
+  fitPoints(pts) {
+    this._fitPts = pts;
+    const cw = this.el.clientWidth, ch = this.el.clientHeight;
+    if (!this.iw || !cw || !ch) return;
+    let x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+    for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    if (x0 === 0 && y0 === 0 && x1 === 1 && y1 === 1) return;
+    const pad = 0.04;
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    const s = Math.max(this.fit * this.minZoom, Math.min(this.fit, cw / ((x1 - x0) * this.iw), ch / ((y1 - y0) * this.ih)));
+    this.s = s;
+    this.tx = cw / 2 - ((x0 + x1) / 2) * this.iw * s;
+    this.ty = ch / 2 - ((y0 + y1) / 2) * this.ih * s;
+    this._apply();
   }
 
   zoomBy(f, cx = this.el.clientWidth / 2, cy = this.el.clientHeight / 2) {
-    const ns = Math.min(this.fit * 10, Math.max(this.fit, this.s * f));
+    const ns = Math.min(this.fit * 10, Math.max(this.fit * this.minZoom, this.s * f));
     this.tx = cx - (cx - this.tx) * (ns / this.s);
     this.ty = cy - (cy - this.ty) * (ns / this.s);
     this.s = ns;
@@ -81,7 +102,9 @@ export class MapView {
   }
 
   /** 'photo' | 'map' | 'both': hides the photo for the drawn map. */
-  setStyle(style) { this.img.style.opacity = style === 'map' ? '0' : '1'; }
+  setStyle(style) { this.img.style.opacity = style === 'map' ? '0' : '1'; this.el.classList.toggle('map-bg', style !== 'photo'); }
+
+  _inside(n) { const o = this.outside; return n.x >= -o && n.x <= 1 + o && n.y >= -o && n.y <= 1 + o; }
 
   get zoom() { return this.s / (this.fit || 1); }
 
@@ -148,9 +171,11 @@ export class MapView {
       const g = this.g;
       if (g.mode === 'drag') {
         const n = this.screenToNorm(p.x + g.off.x, p.y + g.off.y);
-        g.item.x = Math.min(1, Math.max(0, n.x)); g.item.y = Math.min(1, Math.max(0, n.y));
+        const o = g.item.kind === 'pending' ? this.outside : 0;
+        g.item.x = Math.min(1 + o, Math.max(-o, n.x)); g.item.y = Math.min(1 + o, Math.max(-o, n.y));
         g.moved = true;
         this.render();
+        this.cb.onDrag?.(g.item);
       } else if (g.mode === 'maybeTap') {
         if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP) g.mode = 'pan';
       }
@@ -161,7 +186,7 @@ export class MapView {
         const [a, b] = [...this.pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        const ns = Math.min(this.fit * 10, Math.max(this.fit, g.s0 * d / g.d0));
+        const ns = Math.min(this.fit * 10, Math.max(this.fit * this.minZoom, g.s0 * d / g.d0));
         // keep the image point under the initial centre under the current centre
         const ix = (g.c0.x - g.tx0) / g.s0, iy = (g.c0.y - g.ty0) / g.s0;
         this.s = ns; this.tx = c.x - ix * ns; this.ty = c.y - iy * ns;
@@ -191,7 +216,7 @@ export class MapView {
         else if (Date.now() - g.t < TAP_MS) {
           // a quick tap near a draggable point (e.g. tracing small shapes) still counts as a tap
           const n = this.screenToNorm(p.x, p.y);
-          if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) this.cb.onTap?.(n);
+          if (this._inside(n)) this.cb.onTap?.(n);
         }
         return;
       }
@@ -199,7 +224,7 @@ export class MapView {
         const hit = this._hit(p, false);
         if (hit) { this.cb.onSelect?.(hit); return; }
         const n = this.screenToNorm(p.x, p.y);
-        if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) this.cb.onTap?.(n);
+        if (this._inside(n)) this.cb.onTap?.(n);
       }
     };
     el.addEventListener('pointerup', end);

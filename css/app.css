@@ -109,6 +109,7 @@ h3 { margin: 0 0 6px; }
 
 /* map */
 .mapview { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; background: #1f2937; }
+.mapview.map-bg { background: #5a8f3e; }
 .map-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .map-stage img { display: block; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
 .map-overlay { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
@@ -238,3 +239,6 @@ tfoot th { background: #f1f5f1; }
 .style-btn { min-width: 64px; }
 .f-green2 { fill: #a3e27a; stroke: #e9ffd9; stroke-width: 1.5; }
 .tee-badge { display: inline-block; margin-left: 5px; min-width: 18px; padding: 0 4px; border-radius: 4px; border: 1.5px solid #000; background: var(--c, #fff); color: var(--t, #000); font: 800 12px/16px system-ui; text-align: center; vertical-align: 2px; }
+.score-row.suggested .step-val { color: #94a3b8; }
+.score-row:not(.suggested) .sugg-tag { display: none; }
+.sugg-tag { color: #94a3b8; font-weight: 500; }

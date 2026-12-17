@@ -239,22 +239,21 @@ check('15. Previous shot edited (bad -> good)', (await dump('shots')).find(s => 
 // 13. scores without shots: hole 1 and hole 3
 await clickText('Score', '.rec-head button'); await page.waitForSelector('.sheet.open');
 const plus = page.locator('.sheet .score-row >> nth=0').locator('[aria-label=plus]');
-await plus.nth(0).click(); await plus.nth(0).click();   // 3 -> 4
-await plus.nth(1).click(); await plus.nth(1).click(); await plus.nth(1).click(); // putts 0->1->2
-const plusJ = page.locator('.sheet .score-row >> nth=1').locator('[aria-label=plus]');
-await plusJ.nth(0).click(); // 3
+check('Score sheet suggests par with 2 putts', (await page.locator('.sheet .score-row.suggested .step-val').allTextContents()).join() === '3,2,3,2');
+await plus.nth(0).click();   // suggested 3 -> 4 (putts stay 2), saved at once
 await page.waitForTimeout(300);
+check('Changed score saved immediately; untouched suggestion not yet saved', (await dump('scores')).length === 1);
 await page.locator('.sheet button', { hasText: 'Next: hole 2' }).click(); await page.waitForTimeout(600);
 check('Next hole advances to hole 2', (await page.locator('.hole-title').textContent()).includes('Hole 2'));
 // hole 3 has no image: score still possible
 await page.locator('[aria-label="Next hole"]').click(); await page.waitForTimeout(500);
 check('Missing image: placeholder shown', await page.locator('.no-img:not(.hidden)').count() === 1);
 await clickText('Score', '.rec-head button'); await page.waitForSelector('.sheet.open');
-await page.locator('.sheet .score-row >> nth=0').locator('[aria-label=plus]').nth(0).click(); // par 3
-await page.waitForTimeout(300); await closeSheets(); await page.waitForTimeout(300);
+await page.locator('.sheet .score-row >> nth=0').locator('[aria-label=plus]').nth(0).click(); // 3 -> 4
+await page.waitForTimeout(300); await closeSheets(); await page.waitForTimeout(300);   // closing does not save John's suggestion
 const scores = await dump('scores');
 const a1 = scores.find(s => s.playerId === aaron.id && s.holeId === hole1.id);
-check('13. Scores/putts recorded independently of shots', a1?.strokes === 4 && a1?.putts === 2 && scores.length === 3, JSON.stringify(scores.map(s => [s.strokes, s.putts])));
+check('13. Scores/putts recorded independently of shots', a1?.strokes === 4 && a1?.putts === 2 && scores.length === 3 && scores.some(s => s.playerId === john.id && s.strokes === 3 && s.putts === 2), JSON.stringify(scores.map(s => [s.strokes, s.putts])));
 
 // 14/19. persistence + resume after reload
 await page.reload(); await page.waitForSelector('.rec-map'); await page.waitForTimeout(600);
@@ -266,7 +265,7 @@ await page.locator('[aria-label="Round menu"]').click(); await page.waitForTimeo
 await clickText('Finish round', '.sheet button.primary'); await page.waitForTimeout(300);
 await clickText('Finish round', '.sheet button.primary'); await page.waitForTimeout(600);
 const sc = await page.locator('.scorecard tfoot').textContent();
-check('12. Round finished, scorecard totals (Aaron 7 = +1, 2 putts)', sc.includes('7') && sc.includes('+1') && sc.includes('2 putts'), sc.replace(/\s+/g, ' '));
+check('12. Round finished, scorecard totals (Aaron 8 = +2, 4 putts; John E)', sc.includes('8') && sc.includes('+2') && sc.includes('4 putts') && sc.includes('E · 2 putts'), sc.replace(/\s+/g, ' '));
 
 // 10-12 analysis
 await page.goto(URL0 + '#/analysis'); await page.waitForTimeout(800);
@@ -291,7 +290,10 @@ const yd = await page.locator('.kv-row', { hasText: 'Average miss' }).count();
 check('Yardage stats shown for calibrated image', yd === 1);
 await page.locator('.seg button', { hasText: 'Vs flag' }).click(); await page.waitForTimeout(500);
 const elig = await page.locator('.kv-row', { hasText: 'Eligible shots' }).textContent();
-check('Target-relative: only the manual-flag shot is eligible', elig.includes('1'), elig);
+check('Target-relative: All includes default-flag shots', elig.includes('3'), elig);
+await page.locator('.seg button', { hasText: 'Moved flag only' }).click(); await page.waitForTimeout(500);
+const elig2 = await page.locator('.kv-row', { hasText: 'Eligible shots' }).textContent();
+check('Target-relative: Moved flag only toggle', elig2.includes('1'), elig2);
 const excl = await page.locator('.kv-row', { hasText: 'Excluded' }).textContent();
 check('Target-relative: exclusions explained', excl.includes('Flag not moved') && excl.includes('2'), excl);
 

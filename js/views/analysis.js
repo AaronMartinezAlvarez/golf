@@ -10,7 +10,7 @@ import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 
 // filters persist while the app is open
 const F = { playerIds: [], clubs: [], quality: 'all', types: ['tee'], roundId: null, from: '', to: '' };
-const V = { tab: 'hole', courseId: null, holeId: null, imageId: null, groupBy: 'club', showEllipse: true, teeSetId: null };
+const V = { tab: 'hole', courseId: null, holeId: null, imageId: null, groupBy: 'club', showEllipse: true, teeSetId: null, relFlags: 'all' };
 
 export async function renderAnalysis(root) {
   const [courses, players, s, rounds] = await Promise.all([M.listCourses(), M.listPlayers({ includeArchived: true }), M.getSettings(), M.listRounds()]);
@@ -90,7 +90,7 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   const st = holeStats(onImg, img, hole.par);
   const mapBox = h('div', { class: 'ana-map' });
   page.append(mapBox);
-  const mv = new MapView(mapBox, { onSelect: it => {
+  const mv = new MapView(mapBox, { minZoom: 0.35, onSelect: it => {
     if (it.shot) openShotSheet({ shot: it.shot, img, hole, players, onChanged: () => renderAnalysis(root) });
   } });
   await mv.setImage(imageURL(img), img.width, img.height);
@@ -106,6 +106,7 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   for (const s of onImg) items.push({ kind: 'shot', x: s.landing.x, y: s.landing.y, color: pById.get(s.playerId)?.color, hollow: s.quality === 'bad', selectable: true, shot: s, small: onImg.length > 40 });
   if (st.mean && st.n >= 2) items.push({ kind: 'mean', ...st.mean });
   mv.setLayers({ shapes, items });
+  mv.fitPoints(onImg.map(s => s.landing));
 
   // legend
   const inShots = [...new Set(onImg.map(s => s.playerId))].map(id => pById.get(id)).filter(Boolean);
@@ -174,8 +175,11 @@ const signed = (v, pos, neg) => `${Math.abs(v).toFixed(1)} ${v >= 0 ? pos : neg}
 async function renderRelTab(page, shots, pById, holes) {
   const imgIds = [...new Set(shots.map(s => s.imageId).filter(Boolean))];
   const imgs = new Map((await Promise.all(imgIds.map(M.getImage))).filter(Boolean).map(i => [i.id, i]));
-  const { eligible, excluded } = targetRelativeSet(shots, imgs);
-  page.append(h('p', { class: 'muted small' }, 'Every eligible shot is drawn relative to its own flag (centre), using that hole\'s tee-to-flag direction, so shots from different holes can be combined. Up = past the flag, right = right of the line as seen from the tee. Only shots where you moved the flag to its real position, on holes with a tee point and a scale calibration, are included.'));
+  const { eligible, excluded } = targetRelativeSet(shots, imgs, { onlyMovedFlags: V.relFlags === 'moved' });
+  page.append(h('div', { class: 'row gap center' }, h('span', { class: 'muted small' }, 'Shots:'),
+    segmented([{ value: 'all', label: 'All' }, { value: 'moved', label: 'Moved flag only' }], V.relFlags, v => { V.relFlags = v; renderAnalysis(page.parentElement); })));
+  page.append(h('p', { class: 'muted small' }, 'Every shot is drawn relative to its own flag (centre), using that hole\'s tee-to-flag direction, so shots from different holes can be combined. Up = past the flag, right = right of the line as seen from the tee. Needs a tee point and a scale on the hole. ' +
+    (V.relFlags === 'all' ? 'All: where you did not move the flag, the green centre is used, so short/long is less exact.' : 'Moved flag only: just shots where you set the real pin position.')));
   const sm = relSummary(eligible);
   page.append(scatter(eligible, sm, pById));
   const rows = [['Eligible shots', eligible.length]];

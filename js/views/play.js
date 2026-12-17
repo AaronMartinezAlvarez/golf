@@ -6,6 +6,7 @@ import { imageURL } from '../imageproc.js';
 import { openShotSheet } from './shotedit.js';
 import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 import { navigate } from '../app.js';
+import { distYds } from '../geom.js';
 
 export async function renderPlay(root) {
   const s = await M.getSettings();
@@ -19,6 +20,7 @@ export async function renderPlay(root) {
 
 // ------------------------------------------------------------ start / resume
 async function renderStart(root) {
+  document.getElementById('view')?.classList.remove('view-play');   // start screen scrolls (rounds list)
   const [courses, players, rounds, s] = await Promise.all([M.listCourses(), M.listPlayers(), M.listRounds(), M.getSettings()]);
   const allCourses = new Map((await M.listCourses()).map(c => [c.id, c]));
   root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Play')));
@@ -82,6 +84,7 @@ async function renderStart(root) {
 
 // ------------------------------------------------------------- recorder
 async function renderRecorder(root, round) {
+  document.getElementById('view')?.classList.add('view-play');      // recorder fills the screen
   const s = await M.getSettings();
   const course = await M.getCourse(round.courseId);
   const holes = await M.listHoles(round.courseId);
@@ -131,7 +134,7 @@ async function renderRecorder(root, round) {
   const fabs = h('div', { class: 'fabs' }, styleBtn, teeBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
   const noImg = h('div', { class: 'no-img hidden' });
   mapBox.append(noImg, hint, fabs, flagBar, teeBar);
-  const mv = new MapView(mapBox, { onTap, onSelect, onDragEnd });
+  const mv = new MapView(mapBox, { onTap, onSelect, onDragEnd, onDrag, minZoom: 0.35, outside: 0.6 });
 
   // controls
   const playerRow = h('div', { class: 'rowscroll' });
@@ -196,13 +199,22 @@ async function renderRecorder(root, round) {
       if (st.pending && st.mode === 'record') items.push({ kind: 'pending', id: 'pending', ...st.pending, color: players.find(p => p.id === st.playerId)?.color, draggable: true });
     }
     mv.setLayers({ shapes, items });
-    hint.textContent = !img ? '' : st.mode === 'flag' || st.mode === 'tee' ? '' : st.moving ? '' : st.pending ? 'Drag to adjust, then Save' :
+    const mark = st.moving?.landing || (st.mode === 'record' ? st.pending : null);
+    const dist = img && mark ? distText(mark) : '';
+    hint.textContent = !img ? '' : st.mode === 'flag' || st.mode === 'tee' ? '' : st.moving ? dist : st.pending ? (dist || 'Drag to adjust, then Save') :
       st.flag.pos && !st.flag.manual ? 'Tap where ball finished · flag at green centre' : 'Tap where the ball finished';
     hint.classList.toggle('hidden', !hint.textContent);
     flagBtn.classList.toggle('on', st.flag.manual);
     flagBtn.classList.toggle('hidden', !img || !(img.green?.center || st.flag.pos));
     teeBtn.classList.toggle('on', st.tee.manual);
     teeBtn.classList.toggle('hidden', !img);
+  }
+
+  // "112 yd from tee · 9 yd to flag" (needs a scale-calibrated image)
+  function distText(p) {
+    const fromTee = st.tee.pos ? distYds(st.tee.pos, p, st.img) : null;
+    const toFlag = st.flag.pos ? distYds(p, st.flag.pos, st.img) : null;
+    return [fromTee != null ? `${Math.round(fromTee)} yd from tee` : null, toFlag != null ? `${Math.round(toFlag)} yd to flag` : null].filter(Boolean).join(' · ');
   }
 
   async function loadHole() {
@@ -262,11 +274,14 @@ async function renderRecorder(root, round) {
       openShotSheet({ shot: item.shot, img: st.img, hole: hole(), players: allPlayers, onChanged: reloadShots, onMove: startMove });
     }
   }
+  function onDrag(item) {
+    if ((item.id === 'pending' || item.id === 'moving') && st.img) { const d = distText(item); if (d) { hint.textContent = d; hint.classList.remove('hidden'); } }
+  }
   function onDragEnd(item) {
-    if (item.id === 'pending') { st.pending = { x: item.x, y: item.y }; updateSave(); }
+    if (item.id === 'pending') { st.pending = { x: item.x, y: item.y }; updateSave(); renderMap(); }
     else if (item.id === 'flag') { st.flag = { pos: { x: item.x, y: item.y }, manual: true }; persistFlag(); renderMap(); }
     else if (item.id === 'tee') { st.tee = { pos: { x: item.x, y: item.y }, manual: true }; persistTee(); renderMap(); }
-    else if (item.id === 'moving') st.moving.landing = { x: item.x, y: item.y };
+    else if (item.id === 'moving') { st.moving.landing = { x: item.x, y: item.y }; renderMap(); }
   }
 
   async function persistFlag() { await M.setRoundFlag(round.id, hole().id, st.img.id, st.flag.manual ? st.flag.pos : null); }
@@ -348,18 +363,23 @@ async function renderRecorder(root, round) {
   async function openScoreSheet() {
     const hl = hole();
     const scores = await M.scoresForRound(round.id);
+    const pending = [];   // suggested scores, saved when you tap Next / Finish (or change them)
     const rows = players.map(p => {
-      const sc = scores.find(x => x.holeId === hl.id && x.playerId === p.id) || {};
-      const cur = { strokes: sc.strokes ?? null, putts: sc.putts ?? null };
-      const save = () => M.saveScore({ roundId: round.id, holeId: hl.id, playerId: p.id, ...cur });
-      return h('div', { class: 'score-row' }, h('div', { class: 'score-name' }, h('i', { class: 'dot', style: { '--c': p.color } }), p.name),
+      const sc = scores.find(x => x.holeId === hl.id && x.playerId === p.id);
+      // No score yet: suggest a par with a green in regulation (par strokes, 2 putts).
+      const suggested = !sc;
+      const cur = sc ? { strokes: sc.strokes ?? null, putts: sc.putts ?? null } : { strokes: hl.par, putts: Math.min(2, hl.par) };
+      let row;
+      const save = () => { row.classList.remove('suggested'); const i = pending.indexOf(save); if (i >= 0) pending.splice(i, 1); return M.saveScore({ roundId: round.id, holeId: hl.id, playerId: p.id, ...cur }); };
+      if (suggested) pending.push(save);
+      return row = h('div', { class: 'score-row' + (suggested ? ' suggested' : '') }, h('div', { class: 'score-name' }, h('i', { class: 'dot', style: { '--c': p.color } }), p.name, suggested ? h('small', { class: 'sugg-tag' }, ' suggested') : null),
         h('div', { class: 'score-cols' },
           h('div', {}, h('small', {}, 'Strokes'), stepper(cur.strokes, { min: 1, max: 15, startAt: hl.par, onChange: v => { cur.strokes = v; save(); } })),
           h('div', {}, h('small', {}, 'Putts'), stepper(cur.putts, { min: 0, max: 10, startAt: 0, onChange: v => { cur.putts = v; save(); } }))));
     });
     const last = st.holeIdx === holes.length - 1;
-    const body = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Scores save automatically. Tap + once to start at par.'), ...rows,
-      h('button', { class: 'btn primary big', onclick: () => { sh.close(); if (!last) goHole(st.holeIdx + 1); else finish(); } },
+    const body = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Scores save automatically. Grey = suggested (par, 2 putts): it is saved when you tap the button below.'), ...rows,
+      h('button', { class: 'btn primary big', onclick: async () => { for (const f of [...pending]) await f(); sh.close(); if (!last) goHole(st.holeIdx + 1); else finish(); } },
         last ? 'Finish round' : `Next: hole ${holes[st.holeIdx + 1].number} ›`));
     const sh = sheet(`Hole ${hl.number} score · Par ${hl.par}`, body);
   }

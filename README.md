@@ -86,8 +86,8 @@ You trace the fairway, bunkers, water, tee box and trees over your satellite scr
 
 These were run in this development environment, not on an iPhone:
 
-- **16 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
-- **59 end-to-end checks** in headless Chrome emulating an iPhone 13 screen with touch (`node tests/e2e.mjs`). These covered:
+- **17 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
+- **62 end-to-end checks** in headless Chrome emulating an iPhone 13 screen with touch (`node tests/e2e.mjs`). These covered:
   - creating players and a course
   - multi-hole crop and single-image upload
   - tee, green, outline and scale setup
@@ -104,7 +104,7 @@ These were run in this development environment, not on an iPhone:
   - offline start from the cache
   - no JavaScript errors
 
-- **19 tee-set checks** (`node tests/e2e-tees.mjs course-outdoor-resort-palm-springs.json`, v1.4.0): importing the real course with White and Red tees, per-tee yards on the course and hole pages, moving only the Red tee in the hole editor, choosing Red at round start, a second player on White, moving today's tee and resetting it, shots saving the right tee, the flag and tee not overwriting each other, and the tee filter in Analysis.
+- **24 tee-set and v1.5 checks** (`node tests/e2e-tees.mjs course.json [older-course.json]`): importing the real course with White and Red tees, per-tee yards on the course and hole pages, moving only the Red tee in the hole editor, choosing Red at round start, a second player on White, moving today's tee and resetting it, shots saving the right tee, the flag and tee not overwriting each other, and the tee filter in Analysis.
 
   The tests found and fixed 5 real bugs: buttons over the map not responding, an invisible notification blocking taps, a touch "ghost click" closing pop-ups instantly, and two scale-setup glitches.
 - **Not yet tested, and needs your iPhone:** real Safari/WebKit behaviour (the tests used Chrome's engine), pinch-zoom feel, Add to Home Screen, the iOS share sheet for backups, storage persistence over days, sunlight readability. GPS has not been built yet.
@@ -178,8 +178,10 @@ Play → pick players → pick **Tees** (if the course has more than one set) �
 - The current hole picture fills the screen. Tap where the ball finished, drag to fine-tune, pick a club (your last club on this hole is pre-selected with ★ for you), then tap Good/Bad and **Save shot**. Use **Undo** in the message if you made a mistake.
 - Tap a friend's name to switch player.
 - **T Tee:** drag the tee marker to where you actually teed off today, or tap the spot. It only changes this hole in this round. **Course tee** puts it back. Shots remember the tee they were hit from.
+- **Distances:** while you place or drag a marker, the top of the map shows "yd from tee · yd to flag" (needs a scale; the OpenStreetMap course has one).
+- **Big misses:** pinch out past the picture edge and tap beyond it. Shots off the picture are kept and counted.
 - **⚑ Flag:** drag the flag to today's pin position (red flag = set, yellow = default green centre).
-- **Score:** strokes and putts per player. Tap + once to start at par. **Next: hole N** moves on.
+- **Score:** strokes and putts per player. A hole with no score yet shows a grey suggestion (par, 2 putts). Tap **Next** to accept it, or change it with + / −. **Next: hole N** moves on.
 - **‹ ›** or tapping the hole title jumps to any hole. Tap an existing marker to edit, move or delete it.
 - **☰** → Finish round / Pause / add players.
 - Pinch to zoom and drag to pan. Panning never places a shot. **⤢** resets the zoom.
@@ -191,6 +193,11 @@ A course can have several sets of tees (e.g. White and Red). Courses → your co
 The Outdoor Resort course file has White and Red tees from the scorecard. Positions were placed inside the OpenStreetMap tee boxes so the distance to the green centre matches the card. On holes 4 and 14 the Red tee is in a separate box. On hole 8 OpenStreetMap shows only one tee box, so both tees sit in it: check it on the course and drag the Red tee if needed.
 
 Analysis → By hole has a **Tees** filter (All / White / Red). Shots recorded before v1.4 count as the first set.
+
+## Analysis options (v1.5)
+
+- **Vs flag · all holes** has a toggle: **All** (default) uses every shot, measuring to the green centre where you did not move the flag. **Moved flag only** is the stricter view.
+- The hole map zooms out automatically when a shot lies outside the picture. You can also pinch out yourself.
 
 ## 10. CSV columns
 

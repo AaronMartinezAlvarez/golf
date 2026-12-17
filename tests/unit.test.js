@@ -33,7 +33,7 @@ test('target-relative axes: right/left and long/short', () => {
   near(r2.latPx, 50); near(r2.longPx, 0);
   assert.equal(G.targetRelative({ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }, img), null);
   assert.equal(G.targetRelative({ x: NaN, y: 0.5 }, img.green.center, img.tee, img), null);
-  assert.equal(G.targetRelative({ x: 1.5, y: 0.5 }, img.green.center, img.tee, img), null);
+  assert.equal(G.targetRelative({ x: 2.5, y: 0.5 }, img.green.center, img.tee, img), null);
 });
 
 test('point in polygon', () => {
@@ -129,6 +129,16 @@ test('target-relative eligibility excludes default flags and uncalibrated images
   assert.equal(Object.values(r.excluded).reduce((a, b) => a + b, 0), 4);
   const sm = relSummary(r.eligible);
   assert.equal(sm.n, 1); assert.equal(sm.prediction, null);
+  // "All" mode keeps the default-flag shot (measured to the green centre)
+  const all = targetRelativeSet(set, imgs, { onlyMovedFlags: false });
+  assert.deepEqual(all.eligible.map(e => e.shot.id), ['a', 'b']);
+  assert.equal(Object.values(all.excluded).reduce((a, b) => a + b, 0), 3);
+});
+
+test('points a little outside the image are valid (big misses), far outside are not', () => {
+  assert.ok(G.isValidNorm({ x: -0.4, y: 1.3 }));
+  assert.ok(!G.isValidNorm({ x: -1.5, y: 0.5 }));
+  near(G.distYds({ x: 0.5, y: 0.9 }, { x: 0.5, y: -0.1 }, img), 200);
 });
 
 test('score totals ignore holes without strokes and do not depend on shots', () => {

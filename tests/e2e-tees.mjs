@@ -106,7 +106,16 @@ await mapTap(0.5, 0.2); await page.locator('.rec-controls .chip.club', { hasText
 await page.locator('.rec-controls .chip.big', { hasText: 'Kim' }).click(); await page.waitForTimeout(400);
 check('Header follows selected player (White 127)', await page.locator('.hole-title', { hasText: '127 yd' }).count() === 1 && await page.locator('.hole-title .tee-badge', { hasText: 'W' }).count() === 1);
 await mapTap(0.42, 0.32); await page.locator('.rec-controls .chip.club', { hasText: /^8/ }).click(); await clickText('Save shot'); await page.waitForTimeout(400);
+// distances while marking, and a big miss outside the picture
+await page.evaluate(() => { const mv = window.__lastMapView; mv.zoomBy(0.4); });
+await page.waitForTimeout(300);
+await mapTap(-0.25, 0.5);
+const hintTxt = await page.locator('.map-hint').textContent();
+check('Distances shown while marking', /\d+ yd from tee · \d+ yd to flag/.test(hintTxt), hintTxt);
+check('Can zoom out below fit', await page.evaluate(() => window.__lastMapView.zoom < 0.9));
+await page.locator('.rec-controls .chip.club', { hasText: /^7/ }).click(); await clickText('Save shot'); await page.waitForTimeout(400);
 const shots = await dump('shots');
+check('Shot outside the picture saved', shots.some(s => s.club === '7' && s.landing.x < -0.2));
 const sa = shots.find(s => s.club === '9'), sk = shots.find(s => s.club === '8');
 check('Red shot snapshots the moved tee', sa?.teeSetId === 'red' && sa.teeManual === true && Math.abs(sa.tee.x - moved.x) < 0.003);
 check('White shot snapshots the white course tee', sk?.teeSetId === 'white' && sk.teeManual === false && sk.tee.x === im4c.tees.white.x);
@@ -126,8 +135,16 @@ await page.locator('.rowscroll .chip', { hasText: /^4$/ }).click(); await page.w
 const nAll = await page.locator('.ana-map .m-shot').count();
 await page.locator('.chip', { hasText: 'Red' }).first().click(); await page.waitForTimeout(600);
 const nRed = await page.locator('.ana-map .m-shot').count();
-check('Analysis tee filter', nAll === 2 && nRed === 1, `all=${nAll} red=${nRed}`);
+check('Analysis tee filter', nAll === 3 && nRed === 1, `all=${nAll} red=${nRed}`);
+await page.locator('.chip', { hasText: 'All' }).first().click(); await page.waitForTimeout(600);
+const vis = await page.evaluate(() => { const r = document.querySelector('.ana-map').getBoundingClientRect(); return [...document.querySelectorAll('.ana-map .m-shot')].every(g => { const b = g.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1; }); });
+check('Analysis zooms out so a miss outside the picture is visible', vis);
 await page.screenshot({ path: '/tmp/e2e/tees-analysis.png', fullPage: true });
+// Play start screen scrolls (rounds list)
+await page.evaluate(async () => { const M = await import('./js/model.js'); await M.saveSettings({ activeRoundId: null }); });
+await page.goto(URL0 + '#/play'); await page.waitForTimeout(600);
+const ov = await page.evaluate(() => { const v = document.getElementById('view'); return { cls: v.className, ov: getComputedStyle(v).overflowY }; });
+check('Play start screen can scroll to rounds', !ov.cls.includes('view-play') && ov.ov !== 'hidden' && await page.locator('.list-item', { hasText: 'In progress' }).count() === 1, JSON.stringify(ov));
 check('No JavaScript errors during run', errors.length === 0, errors.slice(0, 5).join(' | '));
 await browser.close(); server.close();
 const fails = results.filter(r => r[0] === 'FAIL');
