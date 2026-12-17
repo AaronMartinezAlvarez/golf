@@ -2,7 +2,7 @@
 import { h, sheet, chips, segmented, stepper, toast, confirmDialog, fmtDate } from '../ui.js';
 import * as M from '../model.js';
 import { MapView } from '../mapview.js';
-import { imageURL } from '../imageproc.js';
+import { imageURL, contextURL } from '../imageproc.js';
 import { openShotSheet } from './shotedit.js';
 import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 import { navigate } from '../app.js';
@@ -229,6 +229,7 @@ async function renderRecorder(root, round) {
     st.shots = (await M.shotsForRound(round.id)).filter(x => x.holeId === hl.id && x.imageId === st.img?.id);
     noImg.classList.toggle('hidden', !!st.img);
     mv.img.classList.toggle('hidden', !st.img);
+    mv.setContext(st.img ? contextURL(st.img) : null, st.img?.context);
     if (st.img) await mv.setImage(imageURL(st.img), st.img.width, st.img.height);
     else noImg.replaceChildren(h('p', {}, `No image for hole ${hl.number} yet.`), h('p', { class: 'muted' }, 'You can still enter scores. Add an image under Courses.'),
       h('a', { class: 'btn small', href: `#/hole/${hl.id}` }, 'Set up this hole'));

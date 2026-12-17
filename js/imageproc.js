@@ -65,7 +65,22 @@ export function encodeCanvas(c, quality = 0.9) {
 const urlCache = new Map();
 export function imageURL(img) {
   if (!img) return null;
-  let u = urlCache.get(img.id);
-  if (!u) { u = URL.createObjectURL(new Blob([img.data], { type: img.mime })); urlCache.set(img.id, u); }
+  const key = img.id + '|' + (img.updatedAt || '');   // a course update can replace an image's picture
+  let u = urlCache.get(key);
+  if (!u) { u = URL.createObjectURL(new Blob([img.data], { type: img.mime })); urlCache.set(key, u); }
+  return u;
+}
+
+/** Surroundings picture (image.context, base64 JPEG) as a blob URL, or null. */
+export function contextURL(img) {
+  const c = img?.context;
+  if (!c?.data) return null;
+  const key = 'ctx|' + img.id + '|' + (img.updatedAt || '');
+  let u = urlCache.get(key);
+  if (!u) {
+    const bin = atob(c.data), a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    u = URL.createObjectURL(new Blob([a], { type: c.mime || 'image/jpeg' })); urlCache.set(key, u);
+  }
   return u;
 }

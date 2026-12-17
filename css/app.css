@@ -111,7 +111,8 @@ h3 { margin: 0 0 6px; }
 .mapview { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; background: #1f2937; }
 .mapview.map-bg { background: #5a8f3e; }
 .map-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-.map-stage img { display: block; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
+.map-stage img { display: block; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; position: relative; }
+.map-stage img.ctx { position: absolute; max-width: none; }
 .map-overlay { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .green-outline { fill: rgba(74, 222, 128, .18); stroke: #4ade80; stroke-width: 2.5; stroke-linejoin: round; }
 .green-outline.editing { stroke-dasharray: 6 4; }

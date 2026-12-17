@@ -2,7 +2,7 @@
 import { h, sheet, chips, segmented, fmtDate, fmtYd } from '../ui.js';
 import * as M from '../model.js';
 import { MapView } from '../mapview.js';
-import { imageURL } from '../imageproc.js';
+import { imageURL, contextURL } from '../imageproc.js';
 import { ellipsePoints, toNorm } from '../geom.js';
 import { filterShots, holeStats, groupStats, targetRelativeSet, relSummary } from '../analytics.js';
 import { openShotSheet } from './shotedit.js';
@@ -93,6 +93,7 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   const mv = new MapView(mapBox, { minZoom: 0.35, onSelect: it => {
     if (it.shot) openShotSheet({ shot: it.shot, img, hole, players, onChanged: () => renderAnalysis(root) });
   } });
+  mv.setContext(contextURL(img), img.context);
   await mv.setImage(imageURL(img), img.width, img.height);
   const items = [], shapes = [];
   const s = await M.getSettings();

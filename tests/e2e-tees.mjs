@@ -145,6 +145,22 @@ await page.evaluate(async () => { const M = await import('./js/model.js'); await
 await page.goto(URL0 + '#/play'); await page.waitForTimeout(600);
 const ov = await page.evaluate(() => { const v = document.getElementById('view'); return { cls: v.className, ov: getComputedStyle(v).overflowY }; });
 check('Play start screen can scroll to rounds', !ov.cls.includes('view-play') && ov.ov !== 'hidden' && await page.locator('.list-item', { hasText: 'In progress' }).count() === 1, JSON.stringify(ov));
+// optional: update to a course file whose pictures changed (same frames), e.g. satellite backgrounds
+if (process.argv[4]) {
+  const nShots = (await dump('shots')).length;
+  await importFile(process.argv[4], 'Update');
+  const imgs = await dump('images'); const h4i = imgs.find(i => i.id === h4.imageId);
+  check('Course update replaces pictures of holes that have shots (same frame)', h4i.mime === 'image/jpeg' && !!h4i.context?.data && (await dump('shots')).length === nShots && imgs.length === 18, `${h4i.mime} ${imgs.length}`);
+  await page.evaluate(async () => { const M = await import('./js/model.js'); const r = (await M.listRounds())[0]; await M.saveSettings({ activeRoundId: r.id }); });
+  await page.goto(URL0 + '#/play'); await page.waitForSelector('.rec-map'); await page.waitForTimeout(1200);
+  await page.locator('.style-btn').click(); await page.waitForTimeout(400);   // map -> photo
+  const ctxOk = await page.evaluate(() => { const c = document.querySelector('.rec-map img.ctx'); return !!c && !c.hidden && c.naturalWidth > 0 && getComputedStyle(c).opacity === '1'; });
+  check('Surroundings picture shown behind the hole in photo view', ctxOk);
+  await page.evaluate(() => window.__lastMapView.zoomBy(0.4)); await page.waitForTimeout(400);
+  await page.screenshot({ path: '/tmp/e2e/sat-play.png' });
+  await page.locator('.style-btn').click(); await page.waitForTimeout(400);   // photo -> both
+  await page.screenshot({ path: '/tmp/e2e/sat-both.png' });
+}
 check('No JavaScript errors during run', errors.length === 0, errors.slice(0, 5).join(' | '));
 await browser.close(); server.close();
 const fails = results.filter(r => r[0] === 'FAIL');

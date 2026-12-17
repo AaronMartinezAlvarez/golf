@@ -292,7 +292,7 @@ export async function renderHole(root, holeId) {
   }
 
   function renderAreaTools() {
-    const list = features(img);
+    const list = features(img).filter(f => !f.ctx);   // shapes around the hole (from the course map) are not edited here
     const count = {};
     tools.append(h('div', { class: 'stack', style: { width: '100%' } },
       selFeat ? h('div', { class: 'row gap' }, h('span', { class: 'grow' }, `Editing ${label(selFeat.type)}: drag its points`),

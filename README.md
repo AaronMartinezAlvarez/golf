@@ -199,6 +199,15 @@ Analysis → By hole has a **Tees** filter (All / White / Red). Shots recorded b
 - **Vs flag · all holes** has a toggle: **All** (default) uses every shot, measuring to the green centre where you did not move the flag. **Moved flag only** is the stricter view.
 - The hole map zooms out automatically when a shot lies outside the picture. You can also pinch out yourself.
 
+## Satellite backgrounds (v1.6)
+
+The Outdoor Resort course file now has satellite pictures made from Google Maps screenshots, lined up with the OpenStreetMap course map by matching the ponds, greens and bunkers. Each hole also has a picture of its surroundings, and the drawn map continues around the hole, so you can zoom out and drag to neighbouring holes. Use the 🗺 / 📷 / ◐ button to switch between the drawn map, the satellite photo and both.
+
+- Shots you already recorded stay in place: the pictures keep exactly the same size and position, so a course update may now replace a picture that has shots, but only when the frame is identical.
+- Areas the screenshots did not cover show the drawn map colours instead.
+- The tool is `tools/add_satellite.py`; the alignment steps (feature matching between screenshots, then matching water, greens and sand against the map) were done once by Claude and stored in an alignment file.
+- Google's imagery is shown with a credit line. Google's terms may not allow passing these pictures on, so think twice before sharing this course file outside your household.
+
 ## 10. CSV columns
 
 Open it with Excel, MATLAB `readtable`, or Python `pandas.read_csv`. Empty cell = not available. `scale_status` = `uncalibrated` means no yardages for that row, and `on_green` = `no_green_outline` means no outline has been drawn. `gir` is 1/0 for par-3 tee shots and blank otherwise. `lie` is blank when nothing relevant has been traced on that hole. Coordinates are normalised image coordinates (y points down). `lateral_yds_right_pos` is positive when right of the tee→flag line, and `long_yds_past_pos` is positive when past the flag. `tee_set` is the tee set name, and `tee_manual` is 1 when the tee was moved for that round.

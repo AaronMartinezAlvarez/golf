@@ -322,7 +322,7 @@ const after = { img: (await dump('images')).map(i => i.data).sort().join(), shot
 check('17. Backup restored (shots, images byte sizes identical)', after.shots === before.shots && after.img === before.img, JSON.stringify(after));
 await page.goto(URL0 + '#/analysis'); await page.waitForTimeout(800);
 await page.locator('.seg button', { hasText: 'By hole' }).click(); await page.waitForTimeout(600);
-check('Restored image displays with shots', await page.locator('.ana-map .m-shot').count() === 3 && await page.evaluate(() => document.querySelector('.ana-map img').naturalWidth > 0));
+check('Restored image displays with shots', await page.locator('.ana-map .m-shot').count() === 3 && await page.evaluate(() => document.querySelector('.ana-map img:not(.ctx)').naturalWidth > 0));
 // bad file
 await page.goto(URL0 + '#/settings'); await page.waitForTimeout(400);
 fs.writeFileSync('/tmp/e2e/bad.json', '{"hello":1}');
@@ -363,7 +363,7 @@ await ctx.setOffline(true);
 await page.reload(); await page.waitForTimeout(1200);
 const offlineOk = await page.locator('.tab').count() === 4;
 await page.goto(URL0 + '#/analysis'); await page.waitForTimeout(800);
-const offlineImg = await page.evaluate(() => document.querySelector('.ana-map img')?.naturalWidth > 0);
+const offlineImg = await page.evaluate(() => document.querySelector('.ana-map img:not(.ctx)')?.naturalWidth > 0);
 check('Offline: app shell loads from service worker cache', swOk && offlineOk);
 check('Offline: hole image and shots display', offlineImg);
 await ctx.setOffline(false);

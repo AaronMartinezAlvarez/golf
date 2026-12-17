@@ -28,7 +28,9 @@ export class MapView {
     this.img = document.createElement('img');
     this.img.draggable = false;
     this.img.alt = 'Hole image';
-    this.stage.append(this.img);
+    this.ctxImg = document.createElement('img');   // optional surroundings picture, behind the hole picture
+    this.ctxImg.className = 'ctx'; this.ctxImg.alt = ''; this.ctxImg.draggable = false; this.ctxImg.hidden = true;
+    this.stage.append(this.ctxImg, this.img);
     this.svg = document.createElementNS(SVGNS, 'svg');
     this.svg.classList.add('map-overlay');
     this.el.append(this.stage, this.svg);
@@ -55,6 +57,14 @@ export class MapView {
       if (this.img.complete && this.img.naturalWidth) res();
     });
     this.resetView();
+  }
+
+  /** Surroundings picture covering the normalised rectangle {x0,y0,x1,y1} of the hole image. */
+  setContext(url, r) {
+    if (!url || !r) { this.ctxImg.hidden = true; this.ctxImg.removeAttribute('src'); return; }
+    Object.assign(this.ctxImg.style, { left: r.x0 * 100 + '%', top: r.y0 * 100 + '%', width: (r.x1 - r.x0) * 100 + '%', height: (r.y1 - r.y0) * 100 + '%' });
+    if (this.ctxImg.src !== url) this.ctxImg.src = url;
+    this.ctxImg.hidden = false;
   }
 
   /** shapes: [{type:'poly'|'line'|'ellipse-pts', pts:[{x,y}] (norm), cls}]
@@ -102,7 +112,7 @@ export class MapView {
   }
 
   /** 'photo' | 'map' | 'both': hides the photo for the drawn map. */
-  setStyle(style) { this.img.style.opacity = style === 'map' ? '0' : '1'; this.el.classList.toggle('map-bg', style !== 'photo'); }
+  setStyle(style) { this.img.style.opacity = style === 'map' ? '0' : '1'; this.ctxImg.style.opacity = style === 'map' ? '0' : '1'; this.el.classList.toggle('map-bg', style !== 'photo'); }
 
   _inside(n) { const o = this.outside; return n.x >= -o && n.x <= 1 + o && n.y >= -o && n.y <= 1 + o; }
 

@@ -169,7 +169,7 @@ export function validateCourseFile(obj) {
 /**
  * Import a shared course. Records keep their IDs, so importing an updated
  * version of the same course refreshes it. Images already used by shots on
- * this phone are never overwritten or removed (they are immutable anyway).
+ * this phone are never removed, and only replaced by a version with the same frame.
  */
 export async function importCourseFile(obj) {
   validateCourseFile(obj);
@@ -182,7 +182,14 @@ export async function importCourseFile(obj) {
   // Never replace an image that already has shots on this phone (shot positions are tied to its pixels).
   const usedImgs = new Set((await db.getByIndex('shots', 'courseId', obj.course.id)).map(s => s.imageId));
   for (const i of obj.images) {
-    if (!usedImgs.has(i.id)) ops.push({ store: 'images', put: { ...i, data: base64ToBuf(i.data) } });
+    // An image with shots on this phone is only replaced when the new version has the same size
+    // and geometry (same frame), e.g. a new satellite picture or moved tees: shot positions stay valid.
+    if (usedImgs.has(i.id)) {
+      const mine = await db.get('images', i.id);
+      const same = mine && mine.width === i.width && mine.height === i.height && JSON.stringify(mine.geo || null) === JSON.stringify(i.geo || null);
+      if (!same) continue;
+    }
+    ops.push({ store: 'images', put: { ...i, data: base64ToBuf(i.data) } });
   }
   // Remove this course's old images that the new version replaced and no shot uses.
   const keep = new Set(obj.images.map(i => i.id));
