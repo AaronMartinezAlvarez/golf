@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Golf Shots">
+  <meta name="theme-color" content="#14532d">
+  <title>Golf Shot Tracker</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main id="view"><div class="page"><p class="muted">Loading…</p></div></main>
+  <nav id="tabbar">
+    <a class="tab" data-tab="play" href="#/play"><span class="ti">⛳</span>Play</a>
+    <a class="tab" data-tab="courses" href="#/courses"><span class="ti">🗺️</span>Courses</a>
+    <a class="tab" data-tab="analysis" href="#/analysis"><span class="ti">📊</span>Analysis</a>
+    <a class="tab" data-tab="settings" href="#/settings"><span class="ti">⚙️</span>Settings</a>
+  </nav>
+  <div id="sheets"></div>
+  <div id="toast"></div>
+  <noscript>This app needs JavaScript.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

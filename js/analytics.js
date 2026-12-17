@@ -1,0 +1,102 @@
+// Pure filtering + statistics for the Analysis tab (unit-tested in Node).
+import { bivariateSummary, targetRelative, pointInPolygon, toPx, toNorm, yardsPerPx, mean, sd } from './geom.js';
+
+/** filters: {playerIds:[], clubs:[], quality:'all'|'good'|'bad', types:[], roundId, from:'YYYY-MM-DD', to} */
+export function filterShots(shots, f = {}) {
+  return shots.filter(s => {
+    if (f.playerIds?.length && !f.playerIds.includes(s.playerId)) return false;
+    if (f.clubs?.length && !f.clubs.includes(s.club)) return false;
+    if (f.quality && f.quality !== 'all' && s.quality !== f.quality) return false;
+    if (f.types?.length && !f.types.includes(s.shotType)) return false;
+    if (f.roundId && s.roundId !== f.roundId) return false;
+    const day = localDay(s.createdAt);
+    if (f.from && day < f.from) return false;
+    if (f.to && day > f.to) return false;
+    return true;
+  });
+}
+
+export function localDay(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Stats for shots that all sit on ONE image (one hole view).
+ * Spatial spread is computed in image pixels (valid for any image), then
+ * converted to yards only when the image has a scale calibration.
+ * Directional tendencies use each shot's own tee->flag axis.
+ */
+/** Shot-based GIR: only decidable for a tee shot on a par 3 (green must be reached in par-2 = 1 stroke). */
+export function isGIRShot(shot, par, onGreen) {
+  if (onGreen == null || par !== 3 || shot.shotType !== 'tee') return null;
+  return onGreen;
+}
+
+export function holeStats(shots, img, par = null) {
+  const valid = shots.filter(s => s.landing && s.imageId === img.id);
+  const k = yardsPerPx(img);
+  const out = { n: valid.length, k, green: null, gir: null, mean: null, ellipse: null, reason: null, rel: null };
+  if (!valid.length) { out.reason = 'No shots match the filters'; return out; }
+
+  const outline = img.green?.outline;
+  if (outline?.length >= 3) {
+    const hits = valid.filter(s => pointInPolygon(s.landing, outline)).length;
+    out.green = { hits, n: valid.length, pct: (100 * hits) / valid.length };
+    const g = valid.map(s => isGIRShot(s, par, pointInPolygon(s.landing, outline))).filter(v => v != null);
+    if (g.length) { const gh = g.filter(Boolean).length; out.gir = { hits: gh, n: g.length, pct: (100 * gh) / g.length }; }
+  }
+
+  const px = valid.map(s => toPx(s.landing, img));
+  const bs = bivariateSummary(px);
+  out.mean = toNorm(bs.mean, img);
+  out.ellipse = bs.prediction;          // in px; caller converts points to norm
+  out.reason = bs.reason;
+
+  const rels = valid.map(s => targetRelative(s.landing, s.flag, s.tee, img)).filter(Boolean);
+  if (rels.length) {
+    // shots within half a pixel of the line count as neither side
+    const cnt = f => rels.filter(f).length;
+    out.rel = { n: rels.length, left: cnt(r => r.latPx < -0.5), right: cnt(r => r.latPx > 0.5),
+      short: cnt(r => r.longPx < -0.5), long: cnt(r => r.longPx > 0.5),
+      excluded: valid.length - rels.length, yards: null };
+    if (k) {
+      const lat = rels.map(r => r.lat), lon = rels.map(r => r.long);
+      out.rel.yards = { meanLat: mean(lat), meanLong: mean(lon), sdLat: sd(lat), sdLong: sd(lon),
+        meanDist: mean(rels.map(r => Math.hypot(r.lat, r.long))) };
+    }
+  }
+  return out;
+}
+
+/** Group shots by a key and return holeStats per group. */
+export function groupStats(shots, img, keyFn, par = null) {
+  const groups = new Map();
+  for (const s of shots) { const k = keyFn(s); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+  return [...groups.entries()].map(([key, ss]) => ({ key, ...holeStats(ss, img, par) }));
+}
+
+/**
+ * Target-relative eligibility (across holes). Returns {eligible:[{shot, lat, long}], excluded:{reason: count}}.
+ * Requires: manually positioned flag, tee point, scale-calibrated image.
+ */
+export function targetRelativeSet(shots, imagesById) {
+  const eligible = [], excluded = {};
+  const ex = r => { excluded[r] = (excluded[r] || 0) + 1; };
+  for (const s of shots) {
+    const img = imagesById.get(s.imageId);
+    if (!s.flagManual) { ex('Flag not moved (default green centre)'); continue; }
+    if (!img) { ex('Hole image missing'); continue; }
+    if (!s.tee) { ex('No tee marked on hole image'); continue; }
+    if (!yardsPerPx(img)) { ex('Hole image has no scale calibration'); continue; }
+    const r = targetRelative(s.landing, s.flag, s.tee, img);
+    if (!r) { ex('Invalid coordinates'); continue; }
+    eligible.push({ shot: s, lat: r.lat, long: r.long });
+  }
+  return { eligible, excluded };
+}
+
+export function relSummary(points) {
+  // x = lateral (right +), y = long (past +). Units: yards.
+  return bivariateSummary(points.map(p => ({ x: p.lat, y: p.long })));
+}
