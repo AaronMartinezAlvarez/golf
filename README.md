@@ -231,3 +231,7 @@ Tap **📍** on the Play screen to turn GPS on. It only shows on holes that know
 ## 10. CSV columns
 
 Open it with Excel, MATLAB `readtable`, or Python `pandas.read_csv`. Empty cell = not available. `scale_status` = `uncalibrated` means no yardages for that row, and `on_green` = `no_green_outline` means no outline has been drawn. `gir` is 1/0 for par-3 tee shots and blank otherwise. `lie` is blank when nothing relevant has been traced on that hole. Coordinates are normalised image coordinates (y points down). `lateral_yds_right_pos` is positive when right of the tee→flag line, and `long_yds_past_pos` is positive when past the flag. `tee_set` is the tee set name, and `tee_manual` is 1 when the tee was moved for that round.
+
+## Back 9 course from screenshots (v2.0.1)
+
+The little back 9 in the park is not on OpenStreetMap, so its course file was built from Google Maps screenshots on which Aaron drew a line from each tee to its green. The lines and hole numbers were painted out. Each hole is turned so the tee is at the bottom. Distances come from Google's scale bar. The 3/4 screenshot has no scale bar, so its scale comes from the hole 3 card yardage. The green edges were found automatically as circles. There is no GPS until you do the GPS set-up on each hole (Courses › hole › GPS). Scripts and screenshots are in `back9/` in the project files.

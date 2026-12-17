@@ -321,9 +321,9 @@ async function renderRecorder(root, round) {
   function renderTitle() {
     const hl = hole(), yd = M.holeYards(hl, st.teeSet), sets = M.teeSets(course);
     const set = M.teeSetById(course, st.teeSet);
-    title.replaceChildren(h('b', {}, `Hole ${hl.number}`),
+    title.replaceChildren(...[h('b', {}, `Hole ${hl.number}`),
       sets.length > 1 ? h('span', { class: 'tee-badge', title: set.name + ' tees', style: { '--c': set.color, '--t': M.teeTextColor(set.color) } }, M.teeLabel(set)) : null,
-      h('span', {}, `${sets.length > 1 ? ' ' : ' · '}Par ${hl.par}${yd ? ' · ' + yd + ' yd' : ''}`));
+      h('span', {}, `${sets.length > 1 ? ' ' : ' · '}Par ${hl.par}${yd ? ' · ' + yd + ' yd' : ''}`)].filter(Boolean));
   }
   // Tee used today by the selected player's tee set, plus dimmed markers for other players' tee sets.
   async function loadTee() {

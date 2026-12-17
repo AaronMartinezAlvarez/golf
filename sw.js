@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so the app opens offline.
 // Bump CACHE when any file changes; users get an "update ready" prompt.
-const CACHE = 'golf-tracker-v2.0.0';
+const CACHE = 'golf-tracker-v2.0.1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/db.js', './js/model.js', './js/geom.js', './js/analytics.js', './js/ui.js',

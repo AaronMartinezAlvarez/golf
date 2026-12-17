@@ -19,6 +19,8 @@ export const hasMap = img => features(img).length > 0 || img?.green?.outline?.le
 /** 'map' | 'photo' | 'both' actually used for this image. */
 export function effectiveStyle(pref, img) {
   if (!hasMap(img)) return 'photo';
+  // only a green edge drawn (e.g. a screenshot course): the drawn map would be nearly empty, so show the photo
+  if (!features(img).length && pref !== 'both') return 'photo';
   return pref === 'photo' || pref === 'both' ? pref : 'map';
 }
 
