@@ -34,7 +34,7 @@ const dump = (store) => page.evaluate((store) => new Promise((res, rej) => {
   r.onsuccess = () => { const q = r.result.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result.map(x => (store === 'images' ? { ...x, data: x.data.byteLength } : x))); q.onerror = () => rej(q.error); };
 }), store);
 const mapTap = async (nx, ny) => {
-  const p = await page.evaluate(([nx, ny]) => { const mv = window.__lastMapView; const r = mv.el.getBoundingClientRect(); const s = mv.normToScreen({ x: nx, y: ny }); return { x: r.left + s.x, y: r.top + s.y }; }, [nx, ny]);
+  const p = await page.evaluate(([nx, ny]) => { const mv = window.__lastMapView; mv.el.scrollIntoView({ block: 'nearest' }); const r = mv.el.getBoundingClientRect(); const s = mv.normToScreen({ x: nx, y: ny }); return { x: r.left + s.x, y: r.top + s.y }; }, [nx, ny]);
   await page.touchscreen.tap(p.x, p.y);
   await page.waitForTimeout(120);
 };
@@ -116,10 +116,10 @@ check('Hole distance saved', hole1.distanceYds === 140);
 // configure tee, green, outline, scale
 await page.waitForSelector('.setup-map'); await page.waitForTimeout(400);
 await mapTap(0.5, 0.905);
-await clickText('Green centre', '.seg button'); await mapTap(0.5, 0.2);
-await clickText('Green edge', '.seg button');
+await clickText('Green centre', '.chip'); await mapTap(0.5, 0.2);
+await clickText('Green edge', '.chip');
 for (const [x, y] of [[0.32, 0.2], [0.5, 0.11], [0.68, 0.2], [0.5, 0.29]]) await mapTap(x, y);
-await clickText('Scale', '.seg button');
+await clickText('Scale', '.chip');
 await clickText('Use tee → green centre', '.card button');
 await page.check('.card input[type=checkbox]');
 await clickText('Save scale', '.card button');
@@ -130,6 +130,20 @@ check('3. Hole configuration saved (tee, green, outline, scale)', !!im1.tee && !
 const expectK = 140 / Math.hypot((im1.tee.x - im1.green.center.x) * im1.width, (im1.tee.y - im1.green.center.y) * im1.height);
 check('Scale = hole distance / tee-green pixel distance', Math.abs(im1.scale.yardsPerPx - expectK) < 1e-9);
 
+// trace a bunker and a pond
+await page.locator('.chip', { hasText: 'Fairway & hazards' }).click(); await page.waitForTimeout(200);
+await page.locator('.chip', { hasText: /^Bunker$/ }).click();
+for (const [x, y] of [[0.36, 0.31], [0.44, 0.31], [0.44, 0.39], [0.36, 0.39]]) await mapTap(x, y);
+await clickText('Finish shape'); await page.waitForTimeout(300);
+await page.locator('.chip', { hasText: /^Water$/ }).click();
+for (const [x, y] of [[0.1, 0.5], [0.3, 0.5], [0.3, 0.7], [0.1, 0.7]]) await mapTap(x, y);
+await clickText('Finish shape'); await page.waitForTimeout(300);
+im1 = (await dump('images')).find(i => i.id === hole1.imageId);
+check('Traced bunker and water saved on image', im1.features?.length === 2 && im1.features[0].type === 'bunker' && im1.features[1].type === 'water' && im1.features[0].pts.length === 4);
+await page.locator('.seg button', { hasText: 'Map' }).click(); await page.waitForTimeout(200);
+check('Map preview draws features and hides photo', await page.locator('.setup-map polygon.f-water').count() === 1 && await page.evaluate(() => document.querySelector('.setup-map img').style.opacity === '0'));
+await page.screenshot({ path: '/tmp/e2e/mapsetup.png' });
+
 // --- start round
 await page.goto(URL0 + '#/play'); await page.waitForTimeout(400);
 await page.locator('.chip', { hasText: 'John' }).click();
@@ -138,6 +152,7 @@ await page.waitForSelector('.rec-map'); await page.waitForTimeout(600);
 let rounds = await dump('rounds');
 check('5. Round started with both players, main first', rounds.length === 1 && rounds[0].playerIds[0] === aaron.id && rounds[0].playerIds.length === 2);
 check('Main player selected by default', await page.locator('.rec-controls .chip.big.on', { hasText: 'Aaron' }).count() === 1);
+check('Play shows drawn map by default when features exist', await page.locator('.rec-map polygon.f-bunker').count() === 1 && await page.locator('.style-btn', { hasText: 'Map' }).count() === 1);
 check('Save disabled before tapping', await page.locator('.save').isDisabled());
 
 // record shot for Aaron (pan should not create a shot)
@@ -270,6 +285,8 @@ await page.locator('.filter-bar').click(); await page.waitForSelector('.sheet.op
 await clickText('Reset', '.sheet button'); await page.waitForTimeout(600);
 const greenRow = await page.locator('.kv-row', { hasText: 'GIR' }).first().textContent();
 check('GIR % computed from outline (par-3 tee shots)', /\d\/3/.test(greenRow), greenRow);
+const bunk = await page.locator('.kv-row', { hasText: 'Finished in bunker' }).textContent();
+check('Bunker % from traced shape', bunk.includes('1/3'), bunk);
 const yd = await page.locator('.kv-row', { hasText: 'Average miss' }).count();
 check('Yardage stats shown for calibrated image', yd === 1);
 await page.locator('.seg button', { hasText: 'Vs flag' }).click(); await page.waitForTimeout(500);
@@ -312,6 +329,29 @@ await fc4.setFiles('/tmp/e2e/bad.json'); await page.waitForTimeout(500);
 check('Invalid backup file rejected with message', (await page.locator('#toast').textContent()).includes('not a Golf Shot Tracker backup'));
 
 
+
+// course sharing: export course only, import on a "fresh phone"
+const cid = (await dump('courses'))[0].id;
+await page.goto(URL0 + `#/course/${cid}`); await page.waitForTimeout(500);
+const [dl5] = await Promise.all([page.waitForEvent('download'), clickText('Share course file')]);
+const coursePath = '/tmp/e2e/course.json'; await dl5.saveAs(coursePath);
+const cf = JSON.parse(fs.readFileSync(coursePath, 'utf8'));
+check('Course file has course set-up only', cf.format === 'golf-shot-tracker-course' && cf.holes.length === 3 && cf.images.length === 2 && !cf.shots && !cf.players && !cf.stores);
+await page.goto(URL0 + '#/settings'); await page.waitForTimeout(400);
+await clickText('Erase all data'); await page.fill('.sheet input', 'ERASE');
+await clickText('Erase everything', '.sheet button'); await page.waitForTimeout(500);
+await page.goto(URL0 + '#/courses'); await page.waitForTimeout(400);
+const [fc6] = await Promise.all([page.waitForEvent('filechooser'), clickText('Import a shared course')]);
+await fc6.setFiles(coursePath); await page.waitForSelector('.sheet.open'); await page.waitForTimeout(300);
+await clickText('Import', '.sheet button.primary'); await page.waitForTimeout(800);
+const imgsAfter = await dump('images');
+check('Imported course: holes, images, traced shapes and scale; no shots or players',
+  (await dump('holes')).length === 3 && imgsAfter.length === 2 && imgsAfter.some(i => i.features?.length === 2 && i.scale) && (await dump('shots')).length === 0 && (await dump('players')).length === 0);
+const [fc7] = await Promise.all([page.waitForEvent('filechooser'), page.goto(URL0 + '#/courses').then(() => page.waitForTimeout(400)).then(() => clickText('Import a shared course'))]);
+await fc7.setFiles(coursePath); await page.waitForSelector('.sheet.open'); await page.waitForTimeout(300);
+check('Re-importing the same course offers Update', await page.locator('.sheet h2', { hasText: 'Update course?' }).count() === 1);
+await clickText('Update', '.sheet button.primary'); await page.waitForTimeout(800);
+check('Update does not duplicate the course', (await dump('courses')).length === 1 && (await dump('holes')).length === 3);
 
 // offline: service worker caches shell
 await page.goto(URL0); await page.waitForTimeout(1500);

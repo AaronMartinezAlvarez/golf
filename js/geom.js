@@ -155,3 +155,30 @@ export function ellipsePoints(e, steps = 72) {
   }
   return pts;
 }
+
+/**
+ * Smooth closed outline through the tapped points (Catmull-Rom spline),
+ * returned as a dense polygon. Catmull-Rom is affine-invariant, so smoothing
+ * in normalised coordinates is identical to smoothing in pixels. The SAME
+ * polygon is used for drawing and for in/out tests, so what you see is what
+ * the statistics use.
+ */
+export function smoothClosed(pts, steps = 8) {
+  if (!Array.isArray(pts) || pts.length < 3) return pts || [];
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+    }
+  }
+  return out;
+}
+
+/** Is p inside the smoothed area traced through pts? null if the area is undefined. */
+export function inArea(p, pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return null;
+  return pointInPolygon(p, smoothClosed(pts));
+}

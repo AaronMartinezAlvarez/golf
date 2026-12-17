@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { DATA_SCHEMA, invalidateCache, getSettings, saveSettings } from './model.js';
 import { distYds, targetRelative, pointInPolygon, yardsPerPx } from './geom.js';
 import { isGIRShot } from './analytics.js';
+import { inGreen, lieOf } from './holemap.js';
 
 export const BACKUP_FORMAT = 'golf-shot-tracker-backup';
 
@@ -90,7 +91,7 @@ export async function exportBackupFile() {
 export const CSV_COLUMNS = ['shot_id', 'datetime_utc', 'round_id', 'course', 'hole_number', 'hole_par', 'hole_distance_yds',
   'player', 'club', 'shot_type', 'quality', 'coord_source', 'image_id', 'image_width_px', 'image_height_px',
   'landing_x_norm', 'landing_y_norm', 'flag_x_norm', 'flag_y_norm', 'flag_manual', 'tee_x_norm', 'tee_y_norm',
-  'on_green', 'gir', 'scale_status', 'yards_per_px', 'tee_to_flag_yds', 'tee_to_landing_yds', 'landing_to_flag_yds',
+  'on_green', 'gir', 'lie', 'scale_status', 'yards_per_px', 'tee_to_flag_yds', 'tee_to_landing_yds', 'landing_to_flag_yds',
   'lateral_yds_right_pos', 'long_yds_past_pos', 'gps_lat', 'gps_lon', 'gps_accuracy_m', 'notes'];
 
 function csvCell(v) {
@@ -109,7 +110,7 @@ export function buildShotsCSV({ shots, courses, holes, players, images }) {
     const h = H.get(s.holeId) || {}, img = I.get(s.imageId) || null;
     const k = img ? yardsPerPx(img) : null;
     const rel = img ? targetRelative(s.landing, s.flag, s.tee, img) : null;
-    const onGreen = img ? pointInPolygon(s.landing, img.green?.outline) : null;
+    const onGreen = img ? inGreen(s.landing, img) : null;
     const rec = {
       shot_id: s.id, datetime_utc: s.createdAt, round_id: s.roundId, course: C.get(s.courseId)?.name,
       hole_number: h.number, hole_par: h.par, hole_distance_yds: h.distanceYds, player: P.get(s.playerId)?.name,
@@ -118,6 +119,7 @@ export function buildShotsCSV({ shots, courses, holes, players, images }) {
       landing_x_norm: s.landing?.x, landing_y_norm: s.landing?.y, flag_x_norm: s.flag?.x, flag_y_norm: s.flag?.y,
       flag_manual: s.flagManual ? 1 : 0, tee_x_norm: s.tee?.x, tee_y_norm: s.tee?.y,
       on_green: onGreen == null ? 'no_green_outline' : onGreen ? 1 : 0,
+      lie: img ? lieOf(s.landing, img) : null,
       gir: (() => { const g = isGIRShot(s, h.par, onGreen); return g == null ? '' : g ? 1 : 0; })(),
       scale_status: k == null ? 'uncalibrated' : 'scale_calibrated', yards_per_px: k,
       tee_to_flag_yds: img ? distYds(s.tee, s.flag, img) : null,
@@ -137,4 +139,52 @@ export async function exportCSVFile() {
   const csv = buildShotsCSV({ shots, courses, holes, players, images });
   const blob = new Blob(['﻿' + csv], { type: 'text/csv' });
   return { res: await shareOrDownload(blob, `golf-shots-${stamp()}.csv`), count: shots.length };
+}
+
+// ------------------------------------------------------------ course sharing
+// A course file holds ONE course: holes and their current images (with tee,
+// green, traced shapes and scale). No players, rounds, shots or scores.
+export const COURSE_FORMAT = 'golf-shot-tracker-course';
+
+export async function buildCourseFile(courseId) {
+  const course = await db.get('courses', courseId);
+  if (!course) throw new Error('Course not found');
+  const holes = (await db.getByIndex('holes', 'courseId', courseId)).filter(h => !h.deleted);
+  const imgs = (await Promise.all(holes.filter(h => h.imageId).map(h => db.get('images', h.imageId)))).filter(Boolean);
+  return { format: COURSE_FORMAT, schema: DATA_SCHEMA, exportedAt: new Date().toISOString(), course, holes,
+    images: imgs.map(i => ({ ...i, data: bufToBase64(i.data) })) };
+}
+
+export function validateCourseFile(obj) {
+  if (!obj || obj.format !== COURSE_FORMAT || !obj.course?.id || !Array.isArray(obj.holes) || !Array.isArray(obj.images))
+    throw new Error('This file is not a shared course from Golf Shot Tracker.');
+  if (obj.schema > DATA_SCHEMA) throw new Error('This course was shared from a newer version of the app. Update the app first.');
+  if (obj.holes.some(h => h.courseId !== obj.course.id) || obj.images.some(i => i.courseId !== obj.course.id))
+    throw new Error('The course file is damaged.');
+  return true;
+}
+
+/**
+ * Import a shared course. Records keep their IDs, so importing an updated
+ * version of the same course refreshes it. Images already used by shots on
+ * this phone are never overwritten or removed (they are immutable anyway).
+ */
+export async function importCourseFile(obj) {
+  validateCourseFile(obj);
+  const existing = await db.get('courses', obj.course.id);
+  const ops = [{ store: 'courses', put: { ...obj.course, deleted: false } }];
+  for (const h of obj.holes) {
+    const mine = await db.get('holes', h.id);
+    ops.push({ store: 'holes', put: { ...h, ...(mine ? { createdAt: mine.createdAt } : {}) } });
+  }
+  for (const i of obj.images) ops.push({ store: 'images', put: { ...i, data: base64ToBuf(i.data) } });
+  await db.batch(ops);
+  return { updated: !!existing, holes: obj.holes.length, images: obj.images.length, name: obj.course.name };
+}
+
+export async function shareCourseFile(courseId) {
+  const obj = await buildCourseFile(courseId);
+  const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+  const safe = obj.course.name.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'course';
+  return { res: await shareOrDownload(blob, `course-${safe}.json`), size: blob.size };
 }

@@ -174,3 +174,34 @@ test('GIR: par-3 tee shots from position, any par from score', () => {
   const t = scoreTotals([{ id: 'h1', par: 3 }, { id: 'h2', par: 3 }], [{ holeId: 'h1', playerId: 'a', strokes: 3, putts: 2 }, { holeId: 'h2', playerId: 'a', strokes: 4, putts: null }], 'a');
   assert.equal(t.gir, 1); assert.equal(t.girHoles, 1);
 });
+
+import { smoothClosed, inArea } from '../js/geom.js';
+import { lieOf, hazardCounts, effectiveStyle, mapShapes } from '../js/holemap.js';
+test('smoothed areas, lie and hazard counts', () => {
+  const sq = [{ x: 0.2, y: 0.2 }, { x: 0.4, y: 0.2 }, { x: 0.4, y: 0.4 }, { x: 0.2, y: 0.4 }];
+  const sm = smoothClosed(sq);
+  assert.equal(sm.length, 32);
+  // spline passes through the tapped points
+  for (const p of sq) assert.ok(sm.some(q => Math.abs(q.x - p.x) < 1e-12 && Math.abs(q.y - p.y) < 1e-12));
+  assert.equal(inArea({ x: 0.3, y: 0.3 }, sq), true);
+  assert.equal(inArea({ x: 0.5, y: 0.3 }, sq), false);
+  assert.equal(inArea({ x: 0.3, y: 0.3 }, [{ x: 0, y: 0 }]), null);
+  const im = { ...img, features: [
+    { type: 'fairway', pts: [{ x: 0.4, y: 0.3 }, { x: 0.6, y: 0.3 }, { x: 0.6, y: 0.85 }, { x: 0.4, y: 0.85 }] },
+    { type: 'bunker', pts: [{ x: 0.62, y: 0.15 }, { x: 0.7, y: 0.15 }, { x: 0.7, y: 0.25 }, { x: 0.62, y: 0.25 }] },
+    { type: 'water', pts: [{ x: 0.1, y: 0.4 }, { x: 0.3, y: 0.4 }, { x: 0.3, y: 0.6 }, { x: 0.1, y: 0.6 }] },
+  ] };
+  assert.equal(lieOf({ x: 0.5, y: 0.2 }, im), 'green');
+  assert.equal(lieOf({ x: 0.66, y: 0.2 }, im), 'bunker');
+  assert.equal(lieOf({ x: 0.2, y: 0.5 }, im), 'water');
+  assert.equal(lieOf({ x: 0.5, y: 0.5 }, im), 'fairway');
+  assert.equal(lieOf({ x: 0.9, y: 0.9 }, im), 'rough');
+  assert.equal(lieOf({ x: 0.9, y: 0.9 }, img), null); // nothing traced except green -> unknown off green
+  const hz = hazardCounts([{ landing: { x: 0.66, y: 0.2 } }, { landing: { x: 0.5, y: 0.2 } }], im);
+  assert.deepEqual(hz.bunker, { hits: 1, n: 2, pct: 50 });
+  assert.equal(hz.water.hits, 0);
+  assert.equal(hazardCounts([], img).bunker, null);
+  assert.equal(effectiveStyle('map', { green: { outline: [] } }), 'photo');
+  assert.equal(effectiveStyle(undefined, im), 'map');
+  assert.ok(mapShapes(im, 'map').some(s => s.cls === 'f-water'));
+});

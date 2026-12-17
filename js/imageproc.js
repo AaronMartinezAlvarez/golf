@@ -1,6 +1,6 @@
 // Image loading, downscaling, rotation and cropping, all client-side via <canvas>.
-export const MAX_HOLE_PX = 2048;   // stored hole images: longest side
-const MAX_SOURCE_PX = 4096;        // working copy of an uploaded source image
+export const MAX_HOLE_PX = 3072;   // stored hole images: longest side
+const MAX_SOURCE_PX = 5000;        // working copy of an uploaded source image
 
 export function loadImageFromBlob(blob) {
   return new Promise((resolve, reject) => {
@@ -52,7 +52,7 @@ export function cropCanvas(src, r, max = MAX_HOLE_PX) {
 }
 
 /** Encode canvas as JPEG. Returns {data: ArrayBuffer, mime, width, height}. */
-export function encodeCanvas(c, quality = 0.88) {
+export function encodeCanvas(c, quality = 0.9) {
   return new Promise((resolve, reject) => {
     c.toBlob(async (blob) => {
       if (!blob) return reject(new Error('Could not encode image (the device may be low on memory).'));

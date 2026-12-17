@@ -6,6 +6,7 @@ import { imageURL } from '../imageproc.js';
 import { ellipsePoints, toNorm } from '../geom.js';
 import { filterShots, holeStats, groupStats, targetRelativeSet, relSummary } from '../analytics.js';
 import { openShotSheet } from './shotedit.js';
+import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 
 // filters persist while the app is open
 const F = { playerIds: [], clubs: [], quality: 'all', types: ['tee'], roundId: null, from: '', to: '' };
@@ -87,7 +88,10 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   } });
   await mv.setImage(imageURL(img), img.width, img.height);
   const items = [], shapes = [];
-  if (img.green?.outline?.length >= 3) shapes.push({ type: 'poly', pts: img.green.outline, cls: 'green-outline' });
+  const s = await M.getSettings();
+  const style = effectiveStyle(s.mapStyle, img);
+  shapes.push(...mapShapes(img, style));
+  mv.setStyle(style);
   if (V.showEllipse && st.ellipse) shapes.push({ type: 'poly', cls: 'ellipse', pts: ellipsePoints(st.ellipse).map(p => toNorm(p, img)) });
   if (img.tee) items.push({ kind: 'tee', ...img.tee });
   if (img.green?.center) items.push({ kind: 'green', ...img.green.center });
@@ -99,6 +103,10 @@ async function renderHoleTab(page, root, holes, shots, players, pById) {
   const inShots = [...new Set(onImg.map(s => s.playerId))].map(id => pById.get(id)).filter(Boolean);
   page.append(h('div', { class: 'legend' }, inShots.map(p => h('span', {}, h('i', { class: 'dot', style: { '--c': p.color } }), p.name)),
     h('span', {}, '● good  ⊗ bad'), st.n >= 2 ? h('span', {}, '◆ average') : null,
+    hasMap(img) ? h('button', { class: 'btn small', onclick: async () => {
+      const order = ['map', 'photo', 'both'];
+      await M.saveSettings({ mapStyle: order[(order.indexOf(style) + 1) % 3] }); renderAnalysis(root);
+    } }, { map: '🗺 Map', photo: '📷 Photo', both: '◐ Both' }[style]) : null,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: V.showEllipse, onchange: e => { V.showEllipse = e.target.checked; renderAnalysis(root); } }), ' ellipse')));
 
   page.append(statsCard(st, img));
@@ -119,6 +127,8 @@ function statsCard(st, img) {
     if (st.gir) rows.push(['GIR (tee shot on green)', pc(st.gir)]);
     if (!st.gir || st.gir.n !== st.n) rows.push(['Finished on green (all shown shots)', pc(st.green)]);
   }
+  if (st.hazards?.bunker) rows.push(['Finished in bunker', pc(st.hazards.bunker)]);
+  if (st.hazards?.water) rows.push(['Finished in water', pc(st.hazards.water)]);
   if (st.rel) {
     const r = st.rel;
     rows.push(['Left / right of flag line', `${r.left} / ${r.right}`]);

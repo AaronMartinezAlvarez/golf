@@ -13,7 +13,7 @@ These are the points that matter most. Where I am not certain, I say so.
 1. **Phone storage is not a backup.** Data lives in the browser's IndexedDB on the phone. It is lost if you delete the home-screen app, clear Safari website data, or lose the phone. The app has a full backup (JSON with images) and restore, and reminds you if you haven't backed up for 14 days with 10+ shots recorded. **Back up after every round or two** and save the file to iCloud Drive/Files.
 2. **The home-screen app and Safari keep separate data.** As far as I know, iOS gives a home-screen web app its own storage, separate from the same site opened in a Safari tab. Data entered in a Safari tab will not show up in the home-screen app. **Only ever use the home-screen icon.** I'm fairly confident about this, but please verify on your phone (test step 8 below).
 3. **Safari's 7-day storage cleanup.** Safari can delete website storage for sites you haven't visited in 7 days. WebKit has said that home-screen web apps are exempt from this. I am fairly, but not completely, certain that this is still current, so the backup routine is your real protection. The app also asks for "persistent storage" (`navigator.storage.persist()`) and Settings shows whether it was granted. Support for this request on iOS may vary by version.
-4. **Images are not maps.** A scorecard drawing has no real scale, so distances in yards are only shown for images you mark as a **to-scale overhead image** (a satellite screenshot) and calibrate. Everything else, like markers, overlays, left/right counts and green hits, works on any image.
+4. **Images are not maps.** (See also the traced map below.) A scorecard drawing has no real scale, so distances in yards are only shown for images you mark as a **to-scale overhead image** (a satellite screenshot) and calibrate. Everything else, like markers, overlays, left/right counts and green hits, works on any image.
 5. **GPS accuracy.** iPhone GPS is typically good to about 5 to 10 m in open sky (approximate, and it varies). On a par-3 course that is a large fraction of a green. So GPS will be a helper for choosing the hole and a rough "Use my location", never the main way to place shots. The GPS features also need a geo-calibrated image (Phase 2).
 6. **PDF import.** Rendering PDFs in the browser needs a fairly large library (pdf.js, free and open source). That is planned for Phase 2. **For now, take a screenshot of the PDF page on your iPhone** and use "Import holes from one image", which crops several holes out of one picture.
 7. **GIR (green in regulation).** The app works it out in two ways.
@@ -54,6 +54,9 @@ tests/            automated tests (not needed on the phone)
 - **Geo calibration (Phase 2):** mark 2 or more points on the image and give their GPS coordinates. You can stand on them and press "Use my location", or long-press in Google Maps to copy coordinates. A best-fit transform then lets GPS positions appear on the image, gives real distances, and enables automatic hole detection. Drawings that aren't to scale can't be geo-calibrated, and the app will say so.
 - **Left/right and short/long** are measured along each shot's own **tee → flag line**, using pixel geometry (never raw pixel subtraction across holes). That is what makes the cross-hole "vs flag" analysis valid.
 
+### Traced hole map (v1.1)
+You trace the fairway, bunkers, water, tee box and trees over your satellite screenshot. The app then draws a crisp, Garmin-style map in the same coordinates as the photo, so shots and measurements stay exact. The traced shapes also give **"Finished in bunker / water" %** in Analysis and a `lie` per shot (water > bunker > green > fairway > rough) in the shot details and the CSV. The smoothed outline you see is exactly the shape used in the calculations. Hole images are now kept at up to 3072 px, so detail isn't lost.
+
 ## 4. What works offline
 
 | Works with no signal (after first open) | Needs something extra |
@@ -83,8 +86,8 @@ tests/            automated tests (not needed on the phone)
 
 These were run in this development environment, not on an iPhone:
 
-- **13 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
-- **51 end-to-end checks** in headless Chrome emulating an iPhone 13 screen with touch (`node tests/e2e.mjs`). These covered:
+- **14 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
+- **59 end-to-end checks** in headless Chrome emulating an iPhone 13 screen with touch (`node tests/e2e.mjs`). These covered:
   - creating players and a course
   - multi-hole crop and single-image upload
   - tee, green, outline and scale setup
@@ -143,7 +146,7 @@ A repository is just a folder on GitHub.
 
 **G. First setup in the app**
 17. Settings → **+ Add player** → your name, tick "This is me". Add friends.
-18. Courses → **+ New course** → name and number of holes → for each hole: par and distance, **Choose hole image**, then mark **Tee**, **Green centre** and **Green edge**. For satellite screenshots, also do **Scale**.
+18. Courses → **+ New course** → name and number of holes → for each hole: par and distance, **Choose hole image**, then mark **Tee**, **Green centre** and **Green edge**. Optionally, under **Fairway & hazards**, trace the fairway, each bunker and each pond: pick the type, tap 5–12 points around its edge (the outline is smoothed), then tap **Finish shape**. For satellite screenshots, also do **Scale**. Once shapes exist, Play and Analysis show a clean drawn map. The **🗺 Map / 📷 Photo / ◐ Both** button switches between the drawing and the photo.
 
 **H. Check that data persists** (important)
 19. Record a test shot. Swipe the app away completely (app switcher, swipe up), reopen it from the icon, and confirm the shot is still there under Analysis.
@@ -159,6 +162,13 @@ A repository is just a folder on GitHub.
 25. Your data is unaffected because it lives on the phone, not in these files. **Never rename the repository or change your GitHub username.** A different address counts as a different app with empty storage. If that ever happens, restore your backup.
 26. Make a backup before each update, just to be safe.
 
+## Sharing your course with friends
+1. Your friends open the same app address and add it to their home screen. Each phone keeps its own data.
+2. On your phone, go to Courses → your course → **Share course file**, and send the file by AirDrop, Messages or email.
+3. Your friend saves the file to Files, then opens the app and taps Courses → **Import a shared course…**
+
+The file contains only the course set-up: holes, par, distances, images, tee, green, traced shapes and scale. It never contains players, rounds or shots. If you improve the course later, share it again. Importing it again updates the course in place and keeps your friend's rounds.
+
 ## 9. Using it during a round
 
 Play → pick players → **Start round**.
@@ -173,4 +183,4 @@ Play → pick players → **Start round**.
 
 ## 10. CSV columns
 
-Open it with Excel, MATLAB `readtable`, or Python `pandas.read_csv`. Empty cell = not available. `scale_status` = `uncalibrated` means no yardages for that row, and `on_green` = `no_green_outline` means no outline has been drawn. `gir` is 1/0 for par-3 tee shots and blank otherwise. Coordinates are normalised image coordinates (y points down). `lateral_yds_right_pos` is positive when right of the tee→flag line, and `long_yds_past_pos` is positive when past the flag.
+Open it with Excel, MATLAB `readtable`, or Python `pandas.read_csv`. Empty cell = not available. `scale_status` = `uncalibrated` means no yardages for that row, and `on_green` = `no_green_outline` means no outline has been drawn. `gir` is 1/0 for par-3 tee shots and blank otherwise. `lie` is blank when nothing relevant has been traced on that hole. Coordinates are normalised image coordinates (y points down). `lateral_yds_right_pos` is positive when right of the tee→flag line, and `long_yds_past_pos` is positive when past the flag.

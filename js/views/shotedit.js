@@ -3,6 +3,7 @@ import { h, sheet, chips, segmented, confirmDialog, toast, fmtDate, fmtYd } from
 import * as M from '../model.js';
 import { distYds, targetRelative, pointInPolygon } from '../geom.js';
 import { isGIRShot } from '../analytics.js';
+import { inGreen, lieOf } from '../holemap.js';
 
 /**
  * opts: { shot, img, hole, players, onChanged(shot|null), onMove(shot) }
@@ -13,13 +14,15 @@ export async function openShotSheet({ shot, img, hole, players, onChanged, onMov
   const draft = { ...shot };
   const pName = id => players.find(p => p.id === id)?.name || '(deleted player)';
   const rel = img ? targetRelative(shot.landing, shot.flag, shot.tee, img) : null;
-  const onGreen = img ? pointInPolygon(shot.landing, img.green?.outline) : null;
+  const onGreen = img ? inGreen(shot.landing, img) : null;
+  const lie = img ? lieOf(shot.landing, img) : null;
   const d2flag = img ? distYds(shot.landing, shot.flag, img) : null;
 
   const info = h('div', { class: 'kv' },
     kv('Date', fmtDate(shot.createdAt, true)),
     kv('Hole', hole ? `${hole.number}${hole.name ? ' · ' + hole.name : ''} (par ${hole.par})` : '—'),
     kv('Position', shot.source === 'gps' ? 'GPS' : 'Tapped on image'),
+    lie ? kv('Finished in', lie[0].toUpperCase() + lie.slice(1)) : null,
     kv('Flag used', shot.flag ? (shot.flagManual ? 'Actual flag (moved by you)' : 'Default: green centre') : 'None set'),
     (() => { const g = isGIRShot(shot, hole?.par, onGreen);
       return g != null ? kv('GIR', g ? 'Yes' : 'No') : kv('On green', onGreen == null ? 'No green outline' : onGreen ? 'Yes' : 'No'); })(),

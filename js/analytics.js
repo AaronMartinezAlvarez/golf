@@ -1,5 +1,6 @@
 // Pure filtering + statistics for the Analysis tab (unit-tested in Node).
-import { bivariateSummary, targetRelative, pointInPolygon, toPx, toNorm, yardsPerPx, mean, sd } from './geom.js';
+import { hazardCounts, inGreen } from './holemap.js';
+import { bivariateSummary, targetRelative, toPx, toNorm, yardsPerPx, mean, sd } from './geom.js';
 
 /** filters: {playerIds:[], clubs:[], quality:'all'|'good'|'bad', types:[], roundId, from:'YYYY-MM-DD', to} */
 export function filterShots(shots, f = {}) {
@@ -41,12 +42,13 @@ export function holeStats(shots, img, par = null) {
 
   const outline = img.green?.outline;
   if (outline?.length >= 3) {
-    const hits = valid.filter(s => pointInPolygon(s.landing, outline)).length;
+    const hits = valid.filter(s => inGreen(s.landing, img)).length;
     out.green = { hits, n: valid.length, pct: (100 * hits) / valid.length };
-    const g = valid.map(s => isGIRShot(s, par, pointInPolygon(s.landing, outline))).filter(v => v != null);
+    const g = valid.map(s => isGIRShot(s, par, inGreen(s.landing, img))).filter(v => v != null);
     if (g.length) { const gh = g.filter(Boolean).length; out.gir = { hits: gh, n: g.length, pct: (100 * gh) / g.length }; }
   }
 
+  out.hazards = hazardCounts(valid, img);
   const px = valid.map(s => toPx(s.landing, img));
   const bs = bivariateSummary(px);
   out.mean = toNorm(bs.mean, img);

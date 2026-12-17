@@ -217,8 +217,19 @@ tfoot th { background: #f1f5f1; }
 #toast { position: fixed; left: 12px; right: 12px; top: calc(var(--safe-t) + 58px); z-index: 200; display: flex; justify-content: center; pointer-events: none;
   opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .2s; }
 #toast.show { opacity: 1; transform: none; }
-#toast.show .toast { pointer-events: auto; }
+#toast.show .toast-btn { pointer-events: auto; }
 .toast { background: #111827; color: #fff; border-radius: 14px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; pointer-events: none; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.3); max-width: 560px; }
 .toast.warn { background: #7c2d12; }
 .toast-btn { border: 0; background: #facc15; color: #000; font-weight: 800; border-radius: 10px; padding: 8px 12px; min-height: 38px; }
 .scorecard sup.gir { color: var(--good); font-size: .6rem; margin-left: 2px; }
+/* drawn hole map */
+.f-rough { fill: #5a8f3e; }
+.f-trees { fill: #2f5d2a; stroke: #24481f; stroke-width: 1; }
+.f-fairway { fill: #7fbf4d; stroke: #6aa83c; stroke-width: 1; }
+.f-teebox { fill: #9fd36a; stroke: #fff; stroke-width: 1.5; }
+.f-green { fill: #a3e27a; stroke: #e9ffd9; stroke-width: 2; }
+.f-bunker { fill: #f1e3b5; stroke: #cdb879; stroke-width: 1.5; }
+.f-water { fill: #3b82c4; stroke: #1e5f99; stroke-width: 1.5; }
+.see { fill-opacity: .45; }
+.f-edit { fill: rgba(255,255,255,.25); stroke: #facc15; stroke-width: 2.5; stroke-dasharray: 6 4; }
+.style-btn { min-width: 64px; }

@@ -4,6 +4,7 @@ import * as M from '../model.js';
 import { MapView } from '../mapview.js';
 import { imageURL } from '../imageproc.js';
 import { openShotSheet } from './shotedit.js';
+import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 import { navigate } from '../app.js';
 
 export async function renderPlay(root) {
@@ -105,7 +106,13 @@ async function renderRecorder(root, round) {
     h('span', {}, 'Drag the flag or tap where it is today'),
     h('button', { class: 'btn small', onclick: resetFlag }, 'Green centre'),
     h('button', { class: 'btn small primary', onclick: toggleFlagMode }, 'Done'));
-  const fabs = h('div', { class: 'fabs' }, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
+  const styleBtn = h('button', { class: 'fab style-btn', 'aria-label': 'Map or photo', onclick: async () => {
+    const order = ['map', 'photo', 'both'];
+    const cur = effectiveStyle(s.mapStyle, st.img);
+    s.mapStyle = order[(order.indexOf(cur) + 1) % 3];
+    await M.saveSettings({ mapStyle: s.mapStyle }); renderMap();
+  } });
+  const fabs = h('div', { class: 'fabs' }, styleBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
   const noImg = h('div', { class: 'no-img hidden' });
   mapBox.append(noImg, hint, fabs, flagBar);
   const mv = new MapView(mapBox, { onTap, onSelect, onDragEnd });
@@ -153,7 +160,11 @@ async function renderRecorder(root, round) {
   function renderMap() {
     const img = st.img, items = [], shapes = [];
     if (img) {
-      if (img.green?.outline?.length >= 3) shapes.push({ type: 'poly', pts: img.green.outline, cls: 'green-outline' });
+      const style = effectiveStyle(s.mapStyle, img);
+      shapes.push(...mapShapes(img, style));
+      mv.setStyle(style);
+      styleBtn.textContent = { map: '🗺 Map', photo: '📷 Photo', both: '◐ Both' }[style];
+      styleBtn.classList.toggle('hidden', !hasMap(img));
       if (img.tee) items.push({ kind: 'tee', ...img.tee });
       for (const sh of st.shots) {
         if (st.moving && sh.id === st.moving.id) continue;

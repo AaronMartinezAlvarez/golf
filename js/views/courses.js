@@ -1,10 +1,13 @@
 // Courses tab: course list, course detail, hole setup, image crop/rotate import.
-import { h, sheet, toast, confirmDialog, stepper, segmented } from '../ui.js';
+import { h, sheet, toast, confirmDialog, stepper, segmented, chips } from '../ui.js';
 import * as M from '../model.js';
 import { MapView } from '../mapview.js';
 import { imageURL, loadImageFromBlob, toCanvas, rotateCanvas, cropCanvas, encodeCanvas } from '../imageproc.js';
 import { computeScale, distYds, yardsPerPx } from '../geom.js';
 import { navigate } from '../app.js';
+import { shareCourseFile, importCourseFile, validateCourseFile } from '../backup.js';
+import { FEATURE_TYPES, mapShapes, features } from '../holemap.js';
+import { smoothClosed } from '../geom.js';
 
 export async function renderCourses(root) {
   const courses = await M.listCourses();
@@ -17,7 +20,28 @@ export async function renderCourses(root) {
   }
   root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Courses'),
     courses.length ? list : h('p', { class: 'muted' }, 'No courses yet.'),
-    h('button', { class: 'btn primary big', onclick: newCourse }, '+ New course')));
+    h('button', { class: 'btn primary big', onclick: newCourse }, '+ New course'),
+    h('button', { class: 'btn big', style: { marginTop: '10px' }, onclick: () => importCourse(root) }, 'Import a shared course…'),
+    h('p', { class: 'muted small' }, 'A shared course file contains only the course set-up (holes, images, greens, hazards, scale), never players, rounds or shots.')));
+}
+
+function importCourse(root) {
+  const fi = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden' });
+  document.body.append(fi);
+  fi.onchange = async () => {
+    const f = fi.files[0]; fi.remove(); if (!f) return;
+    let obj;
+    try { obj = JSON.parse(await f.text()); validateCourseFile(obj); }
+    catch (e) { return toast(e instanceof SyntaxError ? 'That file could not be read.' : e.message, { kind: 'warn', ms: 6000 }); }
+    const exists = !!(await M.getCourse(obj.course.id));
+    const ok = await confirmDialog({ title: exists ? 'Update course?' : 'Import course?',
+      message: exists ? `You already have "${obj.course.name}". Replace its set-up with this version? Your rounds and shots are kept.`
+        : `Add "${obj.course.name}" with ${obj.holes.length} holes?`, confirmText: exists ? 'Update' : 'Import' });
+    if (!ok) return;
+    try { const r = await importCourseFile(obj); toast(`${r.name} ${r.updated ? 'updated' : 'imported'}`); navigate(`#/course/${obj.course.id}`); }
+    catch (e) { toast('Import failed, nothing was changed: ' + e.message, { kind: 'warn', ms: 6000 }); }
+  };
+  fi.click();
 }
 
 function newCourse() {
@@ -42,12 +66,12 @@ export async function renderCourse(root, courseId) {
   const rows = await Promise.all(holes.map(async hl => {
     const img = hl.imageId ? await M.getImage(hl.imageId) : null;
     const flags = [img ? 'image' : null, img?.tee ? 'tee' : null, img?.green?.center ? 'green' : null,
-      img?.green?.outline?.length >= 3 ? 'outline' : null, img && yardsPerPx(img) ? 'scale' : null].filter(Boolean);
+      img?.green?.outline?.length >= 3 ? 'outline' : null, img && features(img).length ? 'map' : null, img && yardsPerPx(img) ? 'scale' : null].filter(Boolean);
     return h('a', { class: 'list-item hole-item', href: `#/hole/${hl.id}` },
       img ? h('img', { class: 'thumb', src: imageURL(img), alt: '' }) : h('div', { class: 'thumb empty' }, '?'),
       h('div', { class: 'grow' }, h('b', {}, `Hole ${hl.number}${hl.name ? ' · ' + hl.name : ''}`),
         h('div', { class: 'muted' }, `Par ${hl.par}${hl.distanceYds ? ' · ' + hl.distanceYds + ' yd' : ''}`),
-        h('div', { class: 'tags' }, ['image', 'tee', 'green', 'outline', 'scale'].map(t => h('span', { class: 'tag' + (flags.includes(t) ? ' ok' : '') }, t)))),
+        h('div', { class: 'tags' }, ['image', 'tee', 'green', 'outline', 'map', 'scale'].map(t => h('span', { class: 'tag' + (flags.includes(t) ? ' ok' : '') }, t)))),
       h('span', {}, '›'));
   }));
   const nameIn = h('input', { class: 'input', value: course.name, onchange: async e => { course.name = e.target.value.trim() || course.name; await M.saveCourse(course); toast('Saved'); } });
@@ -57,6 +81,14 @@ export async function renderCourse(root, courseId) {
     h('div', { class: 'card stack' }, h('b', {}, 'Add hole images'),
       h('p', { class: 'muted' }, 'Open a hole below to add its picture, or import several holes from one big image (e.g. a scorecard or course map screenshot). For a PDF, take a screenshot of the page on your iPhone first.'),
       h('button', { class: 'btn', onclick: () => importMulti(course, holes) }, 'Import holes from one image')),
+    h('div', { class: 'card stack' }, h('b', {}, 'Share this course'),
+      h('p', { class: 'muted' }, 'Creates a file with the course set-up only (no players, rounds or shots). Send it to a friend; they open the app and tap Courses → Import a shared course.'),
+      h('button', { class: 'btn', onclick: async e => {
+        e.target.disabled = true;
+        try { const r = await shareCourseFile(courseId); if (r.res !== 'cancelled') toast(`Course file ready (${(r.size / 1048576).toFixed(1)} MB)`); }
+        catch (err) { toast('Could not create the file: ' + err.message, { kind: 'warn' }); }
+        e.target.disabled = false;
+      } }, 'Share course file')),
     h('h2', {}, 'Holes'), h('div', { class: 'list' }, rows),
     h('div', { class: 'row gap' },
       h('button', { class: 'btn', onclick: async () => { await M.addHole(courseId); renderCourse(root, courseId); } }, '+ Add hole'),
@@ -110,7 +142,10 @@ export async function renderHole(root, holeId) {
     return;
   }
 
-  const modeSeg = segmented([{ value: 'tee', label: 'Tee' }, { value: 'green', label: 'Green centre' }, { value: 'outline', label: 'Green edge' }, { value: 'scale', label: 'Scale' }], mode, v => { mode = v; render(); });
+  const modeSeg = chips([{ value: 'tee', label: 'Tee' }, { value: 'green', label: 'Green centre' }, { value: 'outline', label: 'Green edge' },
+    { value: 'areas', label: 'Fairway & hazards' }, { value: 'scale', label: 'Scale' }], { selected: mode, onSelect: v => { mode = v; drawing = null; selFeat = null; render(); } });
+  let fType = 'bunker', drawing = null, selFeat = null, preview = 'both';
+  img.features = img.features || [];
   const help = h('p', { class: 'help' });
   const mapBox = h('div', { class: 'setup-map' });
   const tools = h('div', { class: 'row gap wrap' });
@@ -127,6 +162,7 @@ export async function renderHole(root, holeId) {
     else if (mode === 'green') img.green.center = n;
     else if (mode === 'outline') img.green.outline = [...(img.green.outline || []), n];
     else if (mode === 'scale') { if (!scaleA) scaleA = n; else if (!scaleB) scaleB = n; else return; }
+    else if (mode === 'areas') { if (selFeat) return; drawing = drawing || { type: fType, pts: [] }; drawing.pts.push(n); render(); return; }
     if (mode !== 'scale') persist();
     render();
   }
@@ -134,6 +170,8 @@ export async function renderHole(root, holeId) {
     if (it.id === 'tee') img.tee = { x: it.x, y: it.y };
     else if (it.id === 'green') img.green.center = { x: it.x, y: it.y };
     else if (it.id?.startsWith('v')) img.green.outline[+it.id.slice(1)] = { x: it.x, y: it.y };
+    else if (it.id?.startsWith('d')) drawing.pts[+it.id.slice(1)] = { x: it.x, y: it.y };
+    else if (it.id?.startsWith('f')) { selFeat.pts[+it.id.slice(1)] = { x: it.x, y: it.y }; }
     else if (it.id === 'A') scaleA = { x: it.x, y: it.y };
     else if (it.id === 'B') scaleB = { x: it.x, y: it.y };
     if (mode !== 'scale') persist();
@@ -143,7 +181,20 @@ export async function renderHole(root, holeId) {
   function render() {
     const items = [], shapes = [];
     const ol = img.green.outline || [];
-    if (ol.length >= 2) shapes.push({ type: ol.length >= 3 ? 'poly' : 'line', pts: ol, cls: 'green-outline' + (mode === 'outline' ? ' editing' : '') });
+    const style = mode === 'areas' ? preview : 'photo';
+    mv.setStyle(style);
+    shapes.push(...mapShapes(img, style, { editing: mode === 'outline' }));
+    if (ol.length === 2 || (mode === 'outline' && ol.length >= 3 && style !== 'photo')) shapes.push({ type: ol.length >= 3 ? 'poly' : 'line', pts: ol.length >= 3 ? smoothClosed(ol) : ol, cls: 'green-outline editing' });
+    if (mode === 'areas') {
+      if (drawing) {
+        shapes.push({ type: drawing.pts.length >= 3 ? 'poly' : 'line', pts: drawing.pts.length >= 3 ? smoothClosed(drawing.pts) : drawing.pts, cls: 'f-edit' });
+        drawing.pts.forEach((p, i) => items.push({ kind: 'vertex', id: 'd' + i, ...p, draggable: true }));
+      }
+      if (selFeat) {
+        shapes.push({ type: 'poly', pts: smoothClosed(selFeat.pts), cls: 'f-edit' });
+        selFeat.pts.forEach((p, i) => items.push({ kind: 'vertex', id: 'f' + i, ...p, draggable: true }));
+      }
+    }
     if (mode === 'outline') ol.forEach((p, i) => items.push({ kind: 'vertex', id: 'v' + i, ...p, draggable: true }));
     if (img.tee) items.push({ kind: mode === 'tee' ? 'handle' : 'tee', id: 'tee', label: 'Tee', ...img.tee, draggable: mode === 'tee' });
     if (img.green.center) items.push({ kind: mode === 'green' ? 'handle' : 'green', id: 'green', label: 'Green', ...img.green.center, draggable: mode === 'green' });
@@ -158,6 +209,7 @@ export async function renderHole(root, holeId) {
       tee: 'Tap where the tee is. Drag to adjust.',
       green: 'Tap the middle of the green. This is the default flag position.',
       outline: 'Tap around the edge of the green, point by point (6–12 points is plenty). Drag points to adjust.',
+      areas: 'Pick a type, then tap around its edge (5–12 points; the outline is smoothed). Tap Finish shape. Do one shape per bunker or pond.',
       scale: 'Only for to-scale overhead images (satellite screenshots). Put A and B on two points a known distance apart, then enter that distance.',
     }[mode];
     tools.replaceChildren();
@@ -165,9 +217,37 @@ export async function renderHole(root, holeId) {
       h('button', { class: 'btn small', onclick: () => { img.green.outline.pop(); persist(); render(); } }, 'Undo point'),
       h('button', { class: 'btn small', onclick: async () => { if (await confirmDialog({ title: 'Clear green edge?', message: 'Remove all outline points?', confirmText: 'Clear', danger: true })) { img.green.outline = []; persist(); render(); } } }, 'Clear'),
       h('span', { class: 'muted' }, `${ol.length} points`));
+    if (mode === 'areas') renderAreaTools();
     scaleBox.classList.toggle('hidden', mode !== 'scale');
     if (mode === 'scale') renderScale();
   }
+
+  function renderAreaTools() {
+    const list = features(img);
+    const count = {};
+    tools.append(h('div', { class: 'stack', style: { width: '100%' } },
+      selFeat ? h('div', { class: 'row gap' }, h('span', { class: 'grow' }, `Editing ${label(selFeat.type)}: drag its points`),
+          h('button', { class: 'btn small danger', onclick: async () => {
+            if (!(await confirmDialog({ title: 'Delete shape?', message: `Delete this ${label(selFeat.type).toLowerCase()}?`, confirmText: 'Delete', danger: true }))) return;
+            img.features = img.features.filter(f => f !== selFeat); selFeat = null; await persist(); render();
+          } }, 'Delete'),
+          h('button', { class: 'btn small primary', onclick: async () => { selFeat = null; await persist(); render(); } }, 'Done'))
+      : h('div', { class: 'stack' },
+        chips(FEATURE_TYPES.map(t => ({ value: t.id, label: t.label })), { selected: drawing?.type || fType, onSelect: v => { fType = v; if (drawing) drawing.type = v; } }),
+        h('div', { class: 'row gap' },
+          h('button', { class: 'btn small', disabled: !drawing?.pts.length, onclick: () => { drawing.pts.pop(); if (!drawing.pts.length) drawing = null; render(); } }, 'Undo point'),
+          h('button', { class: 'btn small', disabled: !drawing, onclick: () => { drawing = null; render(); } }, 'Cancel'),
+          h('button', { class: 'btn small primary', disabled: !(drawing?.pts.length >= 3), onclick: async () => {
+            img.features.push({ id: M.uid(), type: drawing.type, pts: drawing.pts }); drawing = null; await persist(); render(); toast('Shape saved');
+          } }, 'Finish shape'))),
+      list.length ? h('div', { class: 'chips' }, h('span', { class: 'muted small' }, 'Tap to edit:'), list.map(f => {
+        count[f.type] = (count[f.type] || 0) + 1;
+        return h('button', { class: 'chip' + (f === selFeat ? ' on' : ''), onclick: () => { if (drawing) return; selFeat = f; render(); } }, `${label(f.type)} ${count[f.type]}`);
+      })) : null,
+      h('div', { class: 'row gap center' }, h('span', { class: 'muted small' }, 'Preview:'),
+        segmented([{ value: 'both', label: 'Both' }, { value: 'map', label: 'Map' }, { value: 'photo', label: 'Photo' }], preview, v => { preview = v; render(); }))));
+  }
+  const label = t => FEATURE_TYPES.find(x => x.id === t)?.label || t;
 
   function renderScale() {
     if (!scaleA && img.scale?.a) { scaleA = img.scale.a; scaleB = img.scale.b; }

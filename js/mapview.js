@@ -80,6 +80,9 @@ export class MapView {
     this._apply();
   }
 
+  /** 'photo' | 'map' | 'both': hides the photo for the drawn map. */
+  setStyle(style) { this.img.style.opacity = style === 'map' ? '0' : '1'; }
+
   get zoom() { return this.s / (this.fit || 1); }
 
   normToScreen(p) { return { x: this.tx + p.x * this.iw * this.s, y: this.ty + p.y * this.ih * this.s }; }
@@ -185,6 +188,11 @@ export class MapView {
       if (g.mode === 'drag') {
         if (g.moved) this.cb.onDragEnd?.(g.item);
         else if (g.item.selectable) this.cb.onSelect?.(g.item);
+        else if (Date.now() - g.t < TAP_MS) {
+          // a quick tap near a draggable point (e.g. tracing small shapes) still counts as a tap
+          const n = this.screenToNorm(p.x, p.y);
+          if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) this.cb.onTap?.(n);
+        }
         return;
       }
       if (g.mode === 'maybeTap' && !g.multi && Date.now() - g.t < TAP_MS) {
@@ -211,7 +219,8 @@ export class MapView {
     svg.setAttribute('height', this.el.clientHeight);
     const parts = [];
     const S = p => this.normToScreen(p);
-    for (const sh of this.layers.shapes) {
+    for (const sh0 of this.layers.shapes) {
+      const sh = sh0.type === 'rect' ? { ...sh0, type: 'poly', pts: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] } : sh0;
       if (!sh.pts?.length) continue;
       const pts = sh.pts.map(S).map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ');
       if (sh.type === 'line') parts.push(`<polyline class="${sh.cls || ''}" points="${pts}"/>`);
