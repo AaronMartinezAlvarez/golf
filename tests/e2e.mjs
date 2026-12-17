@@ -321,7 +321,7 @@ await page.locator('.sheet button.danger', { hasText: /^Replace$/ }).click(); aw
 const after = { img: (await dump('images')).map(i => i.data).sort().join(), shots: (await dump('shots')).length };
 check('17. Backup restored (shots, images byte sizes identical)', after.shots === before.shots && after.img === before.img, JSON.stringify(after));
 await page.goto(URL0 + '#/analysis'); await page.waitForTimeout(800);
-await page.locator('.seg button', { hasText: 'By hole' }).click(); await page.waitForTimeout(600);
+await page.locator('.seg button', { hasText: /^Hole$/ }).click(); await page.waitForTimeout(600);
 check('Restored image displays with shots', await page.locator('.ana-map .m-shot').count() === 3 && await page.evaluate(() => document.querySelector('.ana-map img:not(.ctx)').naturalWidth > 0));
 // bad file
 await page.goto(URL0 + '#/settings'); await page.waitForTimeout(400);

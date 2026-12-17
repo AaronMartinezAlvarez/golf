@@ -8,6 +8,7 @@ import { navigate } from '../app.js';
 import { shareCourseFile, importCourseFile, validateCourseFile } from '../backup.js';
 import { FEATURE_TYPES, mapShapes, features } from '../holemap.js';
 import { smoothClosed } from '../geom.js';
+import * as GEO from '../geo.js';
 
 export async function renderCourses(root) {
   const courses = await M.listCourses();
@@ -205,7 +206,8 @@ export async function renderHole(root, holeId) {
   }
 
   const modeSeg = chips([{ value: 'tee', label: 'Tee' }, { value: 'green', label: 'Green centre' }, { value: 'outline', label: 'Green edge' },
-    { value: 'areas', label: 'Fairway & hazards' }, { value: 'scale', label: 'Scale' }], { selected: mode, onSelect: v => { mode = v; drawing = null; selFeat = null; render(); } });
+    { value: 'areas', label: 'Fairway & hazards' }, { value: 'scale', label: 'Scale' },
+    ...(img?.geo?.type === 'osm-local' ? [] : [{ value: 'gps', label: 'GPS' }])], { selected: mode, onSelect: v => { mode = v; drawing = null; selFeat = null; render(); } });
   let fType = 'bunker', drawing = null, selFeat = null, preview = 'both';
   img.features = img.features || [];
   const help = h('p', { class: 'help' });
@@ -213,7 +215,9 @@ export async function renderHole(root, holeId) {
   const tools = h('div', { class: 'row gap wrap' });
   const teePick = multiTee ? chips(sets.map(t => ({ value: t.id, label: t.name, color: t.color })), { selected: teeEdit, onSelect: v => { teeEdit = v; render(); } }) : null;
   const scaleBox = h('div', { class: 'card stack hidden' });
-  page.append(modeSeg, ...(teePick ? [teePick] : []), help, mapBox, tools, scaleBox,
+  const gpsBox = h('div', { class: 'card stack hidden' });
+  let gpsA = null, gpsB = null, gpsBusy = false;
+  page.append(modeSeg, ...(teePick ? [teePick] : []), help, mapBox, tools, scaleBox, gpsBox,
     h('div', { class: 'row gap', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => fileIn.click() }, 'Replace image')));
   const mv = new MapView(mapBox, { onTap, onDragEnd });
   await mv.setImage(imageURL(img), img.width, img.height);
@@ -279,6 +283,7 @@ export async function renderHole(root, holeId) {
       green: 'Tap the middle of the green. This is the default flag position.',
       outline: 'Tap around the edge of the green, point by point (6–12 points is plenty). Drag points to adjust.',
       areas: 'Pick a type, then tap around its edge (5–12 points; the outline is smoothed). Tap Finish shape. Do one shape per bunker or pond.',
+      gps: 'Stand on the tee marker, then on the green centre, and record GPS at each.',
       scale: 'Only for to-scale overhead images (satellite screenshots). Put A and B on two points a known distance apart, then enter that distance.',
     }[mode];
     tools.replaceChildren();
@@ -288,6 +293,8 @@ export async function renderHole(root, holeId) {
       h('span', { class: 'muted' }, `${ol.length} points`));
     if (mode === 'areas') renderAreaTools();
     scaleBox.classList.toggle('hidden', mode !== 'scale');
+    gpsBox.classList.toggle('hidden', mode !== 'gps');
+    if (mode === 'gps') renderGps();
     if (mode === 'scale') renderScale();
   }
 
@@ -317,6 +324,47 @@ export async function renderHole(root, holeId) {
         segmented([{ value: 'both', label: 'Both' }, { value: 'map', label: 'Map' }, { value: 'photo', label: 'Photo' }], preview, v => { preview = v; render(); }))));
   }
   const label = t => FEATURE_TYPES.find(x => x.id === t)?.label || t;
+
+  // GPS calibration: record GPS while standing on the tee marker and on the green centre.
+  function collectFix(seconds = 8) {
+    return new Promise((resolve, reject) => {
+      if (!('geolocation' in navigator)) return reject(new Error('No location access in this browser'));
+      const fixes = [];
+      const id = navigator.geolocation.watchPosition(p => fixes.push({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }),
+        e => { navigator.geolocation.clearWatch(id); reject(new Error(e.code === 1 ? 'Location was not allowed' : 'No GPS signal')); },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+      setTimeout(() => { navigator.geolocation.clearWatch(id); fixes.length ? resolve(GEO.averageFixes(fixes)) : reject(new Error('No GPS signal')); }, seconds * 1000);
+    });
+  }
+  function renderGps() {
+    const tee = img.tee, gc = img.green?.center;
+    const step = async which => {
+      if (gpsBusy) return; gpsBusy = true; renderGps();
+      try { const f = await collectFix(); if (which === 'a') gpsA = f; else gpsB = f; toast(`Recorded (±${Math.round(f.accuracy)} m)`); }
+      catch (e) { toast(e.message, { kind: 'warn' }); }
+      gpsBusy = false; renderGps();
+    };
+    const sep = gpsA && gpsB ? GEO.metersBetween(gpsA, gpsB) : null;
+    gpsBox.replaceChildren(...[
+      h('div', {}, h('b', {}, 'Status: '), GEO.hasGeo(img) ? 'GPS positions work on this hole' : 'not set up'),
+      h('p', { class: 'muted small' }, 'Lets the app show where you are, measure to the flag and suggest the hole. Do this on the course: stand on each spot and keep still for about 8 seconds.'),
+      !tee || !gc ? h('p', {}, 'First mark the Tee and the Green centre on this picture.') : null,
+      tee && gc ? h('button', { class: 'btn', disabled: gpsBusy, onclick: () => step('a') }, gpsA ? `1. Tee recorded (±${Math.round(gpsA.accuracy)} m) · redo` : '1. I am standing on the tee marker') : null,
+      tee && gc ? h('button', { class: 'btn', disabled: gpsBusy, onclick: () => step('b') }, gpsB ? `2. Green recorded (±${Math.round(gpsB.accuracy)} m) · redo` : '2. I am standing on the green centre') : null,
+      gpsBusy ? h('p', { class: 'muted' }, 'Reading GPS… keep still') : null,
+      sep != null ? h('p', { class: 'muted small' }, `Tee to green measured by GPS: ${Math.round(sep / 0.9144)} yd.`) : null,
+      sep != null && sep < 20 ? h('p', { class: 'note' }, 'The two spots are too close together for a reliable result.') : null,
+      sep != null && sep >= 20 ? h('button', { class: 'btn primary', onclick: async () => {
+        img.geo = GEO.makeTwoPointGeo({ ...gpsA, ...tee }, { ...gpsB, ...gc });
+        if (!yardsPerPx(img) && await confirmDialog({ title: 'Use GPS for distances too?', message: `This hole has no distance scale yet. Use the GPS tee-to-green distance (${Math.round(sep / 0.9144)} yd) as its scale? Only say yes if the picture is a to-scale overhead view (e.g. a satellite screenshot), not a drawing.`, confirmText: 'Use as scale' })) {
+          const k = computeScale(tee, gc, sep / 0.9144, img);
+          if (k) img.scale = { yardsPerPx: k, yards: sep / 0.9144, a: tee, b: gc, toScaleConfirmed: true, method: 'gps', at: M.now() };
+        }
+        await persist(); gpsA = gpsB = null; toast('GPS set up for this hole'); render();
+      } }, 'Save GPS set-up') : null,
+      img.geo ? h('button', { class: 'btn small', onclick: async () => { img.geo = null; await persist(); toast('GPS set-up removed'); render(); } }, 'Remove GPS set-up') : null,
+    ].filter(Boolean));
+  }
 
   function renderScale() {
     if (!scaleA && img.scale?.a) { scaleA = img.scale.a; scaleB = img.scale.b; }

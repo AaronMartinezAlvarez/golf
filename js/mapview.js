@@ -258,8 +258,9 @@ export class MapView {
       const sh = sh0.type === 'rect' ? { ...sh0, type: 'poly', pts: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] } : sh0;
       if (!sh.pts?.length) continue;
       const pts = sh.pts.map(S).map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ');
-      if (sh.type === 'line') parts.push(`<polyline class="${sh.cls || ''}" points="${pts}"/>`);
-      else parts.push(`<polygon class="${sh.cls || ''}" points="${pts}"/>`);
+      const st = sh.color ? ` style="stroke:${sh.color}"` : '';
+      if (sh.type === 'line') parts.push(`<polyline class="${sh.cls || ''}"${st} points="${pts}"/>`);
+      else parts.push(`<polygon class="${sh.cls || ''}"${st} points="${pts}"/>`);
     }
     for (const it of this.layers.items) {
       const q = S(it);
@@ -278,8 +279,13 @@ export class MapView {
         case 'green':
           parts.push(`<g class="m-green" transform="translate(${x},${y})"><circle r="7"/><path d="M-11,0H11M0,-11V11"/></g>`);
           break;
+        case 'me': {   // GPS position with its accuracy circle (rPx = radius in image px)
+          const r = Math.max(10, (it.rPx || 0) * this.s);
+          parts.push(`<g class="m-me" transform="translate(${x},${y})"><circle r="${r.toFixed(1)}" class="acc"/><circle r="8" class="dotme"/></g>`);
+          break;
+        }
         case 'mean':
-          parts.push(`<g class="m-mean" transform="translate(${x},${y})"><path d="M0,-11 L11,0 L0,11 L-11,0 Z"/><circle r="2.5"/></g>`);
+          parts.push(`<g class="m-mean" transform="translate(${x},${y})"${it.color ? ` style="--c:${it.color}"` : ''}><path d="M0,-11 L11,0 L0,11 L-11,0 Z"/><circle r="2.5"/></g>`);
           break;
         case 'pending':
           parts.push(`<g class="m-pending" transform="translate(${x},${y})" style="--c:${col}"><circle r="26" class="halo"/><circle r="11" class="ball"/><circle r="2.5" class="ctr"/></g>`);

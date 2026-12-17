@@ -245,3 +245,82 @@ test('CSV export includes the tee set name', () => {
   assert.equal(rows[1][i], 'Red'); assert.equal(rows[1][j], '1');
   assert.equal(rows[2][i], 'White'); assert.equal(rows[2][j], '0');   // older shots count as the first set
 });
+
+import fs from 'node:fs';
+import * as GEO from '../js/geo.js';
+test('geo: OpenStreetMap frame maps GPS to the image and back', () => {
+  const fx = JSON.parse(fs.readFileSync(new URL('./fixture-geo.json', import.meta.url)));
+  const img = { width: fx.width, height: fx.height, geo: fx.geo };
+  const n = GEO.lonLatToNorm(img, fx.greenLonLat.lon, fx.greenLonLat.lat);
+  near(n.x, fx.greenCenter.x, 1e-4); near(n.y, fx.greenCenter.y, 1e-4);   // matches the Python build
+  const back = GEO.normToLonLat(img, n);
+  near(back.lon, fx.greenLonLat.lon, 1e-9); near(back.lat, fx.greenLonLat.lat, 1e-9);
+  // 14 px per metre: 10 m north-ish moves the point by about 140 px in the image
+  const m = GEO.lonLatToNorm(img, fx.greenLonLat.lon, fx.greenLonLat.lat + 10 / 111195);
+  near(Math.hypot((m.x - n.x) * img.width, (m.y - n.y) * img.height), 140, 0.5);
+});
+
+test('geo: two-point calibration (tee and green) reproduces both points and distances', () => {
+  const img = { width: 1000, height: 2000 };
+  const tee = { lon: -116.45, lat: 33.81, x: 0.5, y: 0.9 };
+  const green = { lon: -116.45, lat: 33.81 + 100 / 111195, x: 0.5, y: 0.2 };   // 100 m north, straight up the image
+  img.geo = GEO.makeTwoPointGeo(tee, green);
+  const a = GEO.lonLatToNorm(img, tee.lon, tee.lat), b = GEO.lonLatToNorm(img, green.lon, green.lat);
+  near(a.x, 0.5, 1e-9); near(a.y, 0.9, 1e-9); near(b.x, 0.5, 1e-9); near(b.y, 0.2, 1e-9);
+  near(GEO.pxPerMeter(img), 14, 1e-3);                                          // 1400 px / 100 m
+  // a point 10 m east must land to the right (x larger), not mirrored
+  const e = GEO.lonLatToNorm(img, tee.lon + 10 / (111195 * Math.cos(33.81 * Math.PI / 180)), tee.lat);
+  assert.ok(e.x > 0.5); near(e.y, 0.9, 1e-6);
+  const r = GEO.normToLonLat(img, { x: 0.3, y: 0.4 }); const rr = GEO.lonLatToNorm(img, r.lon, r.lat);
+  near(rr.x, 0.3, 1e-9); near(rr.y, 0.4, 1e-9);
+});
+
+test('geo: hole suggestion needs repeated fixes, never repeats a dismissed hole, ignores poor GPS', () => {
+  const tees = [{ holeId: 'h1', number: 1, lon: -116.45, lat: 33.81 }, { holeId: 'h2', number: 2, lon: -116.45, lat: 33.81 + 200 / 111195 }];
+  const s = new GEO.HoleSuggester({ need: 3, minMs: 6000 });
+  const at2 = { lon: -116.45, lat: 33.81 + 203 / 111195, accuracy: 6 };
+  assert.equal(s.update(tees, at2, 'h1', 0), null);
+  assert.equal(s.update(tees, at2, 'h1', 3000), null);
+  assert.equal(s.update(tees, at2, 'h1', 7000).holeId, 'h2');          // 3 fixes over 7 s
+  assert.equal(s.update(tees, at2, 'h2', 8000), null);                   // already on hole 2
+  s.dismiss('h2');
+  assert.equal(s.update(tees, at2, 'h1', 9000), null);                   // dismissed stays quiet
+  const away = { lon: -116.45, lat: 33.81 + 100 / 111195, accuracy: 6 };
+  s.update(tees, away, 'h1', 10000);                                     // walked away: dismissal forgotten
+  for (const t of [11000, 14000, 18000]) s.update(tees, at2, 'h1', t);
+  assert.equal(s.update(tees, at2, 'h1', 19000)?.holeId, 'h2');
+  const s2 = new GEO.HoleSuggester();
+  for (const t of [0, 5000, 10000, 15000]) assert.equal(s2.update(tees, { ...at2, accuracy: 80 }, 'h1', t), null);   // poor GPS
+  const avg = GEO.averageFixes([{ lat: 1, lon: 2, accuracy: 5 }, { lat: 1.00001, lon: 2, accuracy: 5 }]);
+  near(avg.lat, 1.000005, 1e-12);
+});
+
+import { clubDistances, roundTrends } from '../js/analytics.js';
+test('clubDistances: tee-to-landing yards per club in club order', () => {
+  const imgs = new Map([[img.id, img]]);
+  const mk = (club, y, x = 0.5) => ({ imageId: img.id, club, tee: img.tee, flag: img.green.center, landing: { x, y } });
+  // tee y=0.9 -> 0.2 is 1400px = 140 yd; 0.3 = 120 yd
+  const r = clubDistances([mk('7', 0.2), mk('7', 0.3, 0.52), mk('P', 0.4), { imageId: img.id, club: '9', landing: { x: 0.5, y: 0.5 } }], imgs, ['P', '9', '7']);
+  assert.deepEqual(r.clubs.map(c => c.club), ['P', '7']);
+  assert.equal(r.excluded, 1);
+  const c7 = r.clubs[1];
+  assert.equal(c7.n, 2); near(c7.max, 140); near(c7.min, Math.hypot(20, 1200) * 0.1); assert.ok(c7.sd > 0);
+  assert.equal(c7.onGreen.hits, 1); assert.equal(c7.onGreen.n, 2);
+  assert.ok(c7.meanLat > 0); // one shot right of the line
+  assert.equal(c7.hazard, null); // no bunkers/water traced
+  assert.equal(r.clubs[0].sd, null);
+  assert.equal(clubDistances([mk('7', 0.2)], new Map([[img.id, { ...img, scale: null }]])).clubs.length, 0);
+});
+
+test('roundTrends: to-par, putts per hole and GIR per round, oldest first', () => {
+  const holes = new Map([['h1', { id: 'h1', par: 3 }], ['h2', { id: 'h2', par: 3 }]]);
+  const rounds = [{ id: 'r2', startedAt: '2026-12-10T10:00:00' }, { id: 'r1', startedAt: '2026-12-01T10:00:00' }, { id: 'r3', startedAt: '2026-12-12T10:00:00' }];
+  const scores = [
+    { roundId: 'r1', holeId: 'h1', playerId: 'a', strokes: 3, putts: 2 }, { roundId: 'r1', holeId: 'h2', playerId: 'a', strokes: 5, putts: 2 },
+    { roundId: 'r2', holeId: 'h1', playerId: 'a', strokes: 4, putts: null }, { roundId: 'r2', holeId: 'h1', playerId: 'b', strokes: 2, putts: 1 },
+    { roundId: 'r3', holeId: 'h1', playerId: 'b', strokes: 3, putts: 2 }];
+  const t = roundTrends(rounds, holes, scores, 'a');
+  assert.deepEqual(t.map(x => x.roundId), ['r1', 'r2']);
+  assert.equal(t[0].toPar, 2); assert.equal(t[0].puttsPerHole, 2); assert.equal(t[0].girPct, 50);
+  assert.equal(t[1].toPar, 1); assert.equal(t[1].puttsPerHole, null); assert.equal(t[1].girPct, null);
+});

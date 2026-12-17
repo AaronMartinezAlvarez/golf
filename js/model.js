@@ -249,6 +249,7 @@ export const getShot = id => db.get('shots', id);
 export const shotsForRound = id => db.getByIndex('shots', 'roundId', id);
 export const shotsForHole = id => db.getByIndex('shots', 'holeId', id);
 export const allShots = () => db.getAll('shots');
+export const allScores = () => db.getAll('scores');
 
 /** Main-player club suggestion: most recent tee shot by that player on this hole. */
 export async function suggestClub(holeId, playerId) {

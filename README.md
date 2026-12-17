@@ -70,8 +70,8 @@ You trace the fairway, bunkers, water, tee box and trees over your satellite scr
 
 - **Phase 1 (this delivery).** Done: courses, holes, image upload + crop/rotate + multi-hole import, tee/green/green-edge setup, scale calibration, players with a main player, rounds, fast shot recording, clubs, good/bad, shot types, flag per round/hole, undo, editing and moving shots, scores and putts, scorecard, resume rounds, history overlay with filters, backup/restore, CSV.
   - Added early because they were cheap: club suggestion for the main player, dispersion stats and ellipse, GIR %, by-club and by-player tables, and a basic target-relative ("vs flag, all holes") plot.
-- **Phase 2:** GPS hole suggestion (with no flip-flopping, and a manual choice always wins), "Use my location" for a shot, geo calibration, PDF import.
-- **Phase 3:** player-vs-player overlay view, richer club comparisons, more charts.
+- **Phase 2 (done in v2.0):** GPS hole suggestion (with no flip-flopping, and a manual choice always wins), "Use my location" for a shot, geo calibration. PDF import was dropped.
+- **Phase 3 (done in v2.0):** player-vs-player overlay view, club comparison tab, trends charts.
 - **Phase 4:** refine the target-relative analysis (per-club ellipses, trends over time).
 
 ## 6. Statistics used (Analysis tab)
@@ -86,7 +86,7 @@ You trace the fairway, bunkers, water, tee box and trees over your satellite scr
 
 These were run in this development environment, not on an iPhone:
 
-- **17 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
+- **22 unit tests** of the maths, filters, stats, scoring and CSV (`node --test tests/unit.test.js`). Examples: F-quantiles checked against table values, ellipse orientation, left/right sign conventions on rotated holes, invalid coordinates, empty and tiny samples.
 - **62 end-to-end checks** in headless Chrome emulating an iPhone 13 screen with touch (`node tests/e2e.mjs`). These covered:
   - creating players and a course
   - multi-hole crop and single-image upload
@@ -104,10 +104,11 @@ These were run in this development environment, not on an iPhone:
   - offline start from the cache
   - no JavaScript errors
 
+- **31 v2.0 checks** (`node tests/e2e-v2.mjs course.json`): GPS position and blue dot, distance to flag, the Here button (and hiding it when accuracy is poor), a GPS shot saved with its source, the hole suggestion banner (not switching by itself, Go to hole, dismiss), GPS set-up on a hole by standing on tee and green, compare players, the Clubs and Trends tabs. It found one real bug (the Here button never showed) which is fixed.
 - **24 tee-set and v1.5 checks** (`node tests/e2e-tees.mjs course.json [older-course.json]`): importing the real course with White and Red tees, per-tee yards on the course and hole pages, moving only the Red tee in the hole editor, choosing Red at round start, a second player on White, moving today's tee and resetting it, shots saving the right tee, the flag and tee not overwriting each other, and the tee filter in Analysis.
 
   The tests found and fixed 5 real bugs: buttons over the map not responding, an invisible notification blocking taps, a touch "ghost click" closing pop-ups instantly, and two scale-setup glitches.
-- **Not yet tested, and needs your iPhone:** real Safari/WebKit behaviour (the tests used Chrome's engine), pinch-zoom feel, Add to Home Screen, the iOS share sheet for backups, storage persistence over days, sunlight readability. GPS has not been built yet.
+- **Not yet tested, and needs your iPhone:** real Safari/WebKit behaviour (the tests used Chrome's engine), pinch-zoom feel, Add to Home Screen, the iOS share sheet for backups, storage persistence over days, sunlight readability. GPS (v2.0) was tested only with simulated positions in Chrome, not on an iPhone on the course.
 
 ---
 
@@ -207,6 +208,25 @@ The Outdoor Resort course file now has satellite pictures made from Google Maps 
 - Areas the screenshots did not cover show the drawn map colours instead.
 - The tool is `tools/add_satellite.py`; the alignment steps (feature matching between screenshots, then matching water, greens and sand against the map) were done once by Claude and stored in an alignment file.
 - Google's imagery is shown with a credit line. Google's terms may not allow passing these pictures on, so think twice before sharing this course file outside your household.
+
+## GPS (v2.0)
+
+Tap **📍** on the Play screen to turn GPS on. It only shows on holes that know where they are on the earth: every hole of the Outdoor Resort course file does already.
+
+- **Blue dot:** where the phone thinks you are. The pale circle is its accuracy. The hint above the map shows **yards to the flag** from where you stand.
+- **📍 Here:** puts the shot marker at your position (walk to your ball, tap Here, then pick the club and Save). You can still drag it. It only appears when the phone reports accuracy of about ±25 m (27 yd) or better. Shots record whether they came from GPS, GPS then dragged, or a tap (the `coord_source` CSV column).
+- **Hole suggestion:** when you stand near a tee of another hole for about 6 seconds, a banner asks "Go to hole N". It never changes hole by itself. Tap × and it won't ask again for that hole until you have walked away from it.
+- **Accuracy:** phone GPS is typically within roughly 5 m (about 5 yd) in open sky, but this varies by phone and conditions and I have not measured it on your course. Treat GPS yardages as a guide, and expect the dot to wander a little.
+- **Permission:** the first time, iOS asks to allow location. If you said no, turn it on under Settings › Privacy & Security › Location Services (for Safari or the home-screen app). I am not certain how iOS handles the permission for home-screen web apps on your iOS version, so check it once at the course.
+- **Battery:** GPS uses more battery. It stops when you leave the Play screen or tap 📍 again.
+- **Other courses:** new courses built from OpenStreetMap get GPS automatically. For a hole that has none (e.g. a photo you uploaded), open the hole in Courses, choose **GPS**, then stand on the tee marker and tap step 1, walk to the green centre and tap step 2, and Save. If the picture has no distance scale yet, it can use the GPS distance as the scale (only for a to-scale overhead picture).
+
+## Analysis (v2.0)
+
+- **Tabs:** Hole, Vs flag, Clubs, Trends.
+- **Compare players** (Hole and Vs flag, when at least 2 players have shots): each player gets their own average diamond and ellipse in their colour. An ellipse needs at least 5 shots from that player.
+- **Clubs:** distance from the tee point to where the ball finished, per club, in your bag order. The chart shows a dot per shot and a dark tick at the average; the table shows count, average, spread (SD), shortest-longest, average left/right, % on the green and % in bunker or water. It uses the filters (tee shots by default). This is total distance including roll, not carry.
+- **Trends:** one point per round on this course from the scorecard: score to par, putts per hole and greens in regulation. Pick the player with the chips. Filters don't apply here because it uses scores, not shot marks. With only a few rounds the lines mean little.
 
 ## 10. CSV columns
 

@@ -133,7 +133,7 @@ h3 { margin: 0 0 6px; }
 .m-tee.dim { opacity: .45; } .m-tee.manual rect { stroke: #facc15; stroke-width: 2.5; }
 .m-tee .halo { fill: rgba(250, 204, 21, .3); stroke: #facc15; stroke-width: 2; }
 .m-green circle { fill: none; stroke: #fff; stroke-width: 2; } .m-green path { stroke: #fff; stroke-width: 1.5; }
-.m-mean path { fill: #facc15; stroke: #000; stroke-width: 2; } .m-mean circle { fill: #000; }
+.m-mean path { fill: var(--c, #facc15); stroke: #000; stroke-width: 2; } .m-mean circle { fill: #000; }
 .m-handle .halo { fill: rgba(250,204,21,.3); stroke: #facc15; stroke-width: 2; } .m-handle circle:not(.halo) { fill: #facc15; stroke: #000; stroke-width: 2; }
 .m-handle text { font: 800 13px system-ui; text-anchor: middle; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 3; }
 .m-vertex { fill: #4ade80; stroke: #000; stroke-width: 1.5; }
@@ -243,3 +243,27 @@ tfoot th { background: #f1f5f1; }
 .score-row.suggested .step-val { color: #94a3b8; }
 .score-row:not(.suggested) .sugg-tag { display: none; }
 .sugg-tag { color: #94a3b8; font-weight: 500; }
+.m-me .acc { fill: rgba(37,125,224,.15); stroke: rgba(37,125,224,.6); stroke-width: 1.5; }
+.m-me .dotme { fill: #257de0; stroke: #fff; stroke-width: 3; }
+.gps-banner { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 3; background: #fff; border-radius: 14px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); font-weight: 600; }
+.gps-banner span { flex: 1; }
+.fab.gps.on { background: #257de0; color: #fff; }
+
+/* v2.0 player compare + charts */
+.ellipse.pl { fill: none; stroke-width: 3; }
+.m-mean[style] path { stroke: #fff; }
+.scatter .ell.pl { fill: none; stroke-width: 2; }
+.chart { background: #fff; border-radius: 12px; padding: 8px 8px 4px; margin: 8px 0; }
+.chart h3 { margin: 0 0 2px; font-size: 15px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: #e5e7eb; stroke-width: 1; }
+.chart .ax { fill: #6b7280; font-size: 11px; }
+.chart .zero { stroke: #9ca3af; stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .sdot { fill: #257de0; fill-opacity: .55; stroke: #fff; stroke-width: 1; }
+.chart .ln { fill: none; stroke: #257de0; stroke-width: 2; stroke-linejoin: round; }
+.chart .pt { fill: #257de0; stroke: #fff; stroke-width: 2; }
+.chart .mtick { stroke: #111827; stroke-width: 3; stroke-linecap: round; }
+.chart .mlab { fill: #111827; font-size: 11px; font-weight: 600; }
+.chart .lbl { fill: #111827; font-size: 12px; font-weight: 600; }
+.chart .hit { fill: transparent; }
+.chart-tip { font-size: 13px; min-height: 18px; color: #374151; padding: 2px 4px; }

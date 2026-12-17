@@ -1,6 +1,7 @@
 // Pure filtering + statistics for the Analysis tab (unit-tested in Node).
 import { hazardCounts, inGreen } from './holemap.js';
-import { bivariateSummary, targetRelative, toPx, toNorm, yardsPerPx, mean, sd } from './geom.js';
+import { bivariateSummary, targetRelative, toPx, toNorm, yardsPerPx, distYds, mean, sd } from './geom.js';
+import { lieOf, features } from './holemap.js';
 
 /** filters: {playerIds:[], clubs:[], quality:'all'|'good'|'bad', types:[], roundId, from:'YYYY-MM-DD', to} */
 export function filterShots(shots, f = {}) {
@@ -102,4 +103,54 @@ export function targetRelativeSet(shots, imagesById, { onlyMovedFlags = true } =
 export function relSummary(points) {
   // x = lateral (right +), y = long (past +). Units: yards.
   return bivariateSummary(points.map(p => ({ x: p.lat, y: p.long })));
+}
+
+/**
+ * Carry distance per club: straight-line yards from the shot's tee point to where it finished.
+ * Needs a tee point and a scale-calibrated image. Clubs come back in clubOrder, unknown clubs last.
+ * Returns {clubs:[{club, n, values, mean, sd, min, max, meanLat, onGreen:{hits,n,pct}|null, hazard:{hits,n,pct}|null}], excluded}
+ */
+export function clubDistances(shots, imagesById, clubOrder = []) {
+  const by = new Map(); let excluded = 0;
+  for (const s of shots) {
+    const img = imagesById.get(s.imageId);
+    const d = img && s.tee && s.landing ? distYds(s.tee, s.landing, img) : null;
+    if (d == null || !s.club) { excluded++; continue; }
+    if (!by.has(s.club)) by.set(s.club, []);
+    const rel = s.flag ? targetRelative(s.landing, s.flag, s.tee, img) : null;
+    const lie = lieOf(s.landing, img);
+    by.get(s.club).push({ d, lat: rel ? rel.lat : null, green: img.green?.outline?.length >= 3 ? lie === 'green' : null,
+      hazard: features(img).some(f => f.type === 'water' || f.type === 'bunker') ? (lie === 'water' || lie === 'bunker') : null });
+  }
+  const rank = c => { const i = clubOrder.indexOf(c); return i < 0 ? 1e6 : i; };
+  const pct = arr => { const v = arr.filter(x => x != null); if (!v.length) return null; const hits = v.filter(Boolean).length; return { hits, n: v.length, pct: (100 * hits) / v.length }; };
+  const clubs = [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || String(a[0]).localeCompare(String(b[0]))).map(([club, es]) => {
+    const values = es.map(e => e.d), lats = es.map(e => e.lat).filter(v => v != null);
+    return { club, n: es.length, values, mean: mean(values), sd: es.length >= 2 ? sd(values) : null,
+      min: Math.min(...values), max: Math.max(...values), meanLat: lats.length ? mean(lats) : null,
+      onGreen: pct(es.map(e => e.green)), hazard: pct(es.map(e => e.hazard)) };
+  });
+  return { clubs, excluded };
+}
+
+/**
+ * Per-round scoring trend for one player, oldest first. Rounds with no strokes for the player are skipped.
+ * toPar uses only holes with strokes. puttsPerHole uses holes with putts. girPct uses holes with strokes and putts.
+ */
+export function roundTrends(rounds, holesById, scores, playerId) {
+  const out = [];
+  for (const r of [...rounds].sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)))) {
+    const sc = scores.filter(s => s.roundId === r.id && s.playerId === playerId);
+    let strokes = 0, par = 0, holes = 0, putts = 0, puttHoles = 0, gir = 0, girHoles = 0;
+    for (const s of sc) {
+      const hole = holesById.get(s.holeId); if (!hole) continue;
+      if (s.strokes != null) { strokes += s.strokes; par += hole.par || 0; holes++; }
+      if (s.putts != null) { putts += s.putts; puttHoles++; }
+      if (s.strokes != null && s.putts != null && hole.par) { girHoles++; if (s.strokes - s.putts <= hole.par - 2) gir++; }
+    }
+    if (!holes) continue;
+    out.push({ roundId: r.id, date: localDay(r.startedAt), holes, strokes, toPar: strokes - par,
+      puttsPerHole: puttHoles ? putts / puttHoles : null, girPct: girHoles ? (100 * gir) / girHoles : null, girHoles });
+  }
+  return out;
 }

@@ -7,6 +7,12 @@ import { openShotSheet } from './shotedit.js';
 import { mapShapes, effectiveStyle, hasMap } from '../holemap.js';
 import { navigate } from '../app.js';
 import { distYds } from '../geom.js';
+import * as GEO from '../geo.js';
+
+// GPS watch lives outside the screen so it can be stopped when you leave Play.
+let gpsWatch = null;
+function stopGps() { if (gpsWatch != null) navigator.geolocation?.clearWatch(gpsWatch); gpsWatch = null; }
+window.addEventListener('hashchange', () => { if (!(location.hash || '#/play').startsWith('#/play')) stopGps(); });
 
 export async function renderPlay(root) {
   const s = await M.getSettings();
@@ -97,6 +103,7 @@ async function renderRecorder(root, round) {
     club: null, shotType: 'tee', quality: 'good',
     pending: null, mode: 'record', moving: null, img: null, flag: { pos: null, manual: false }, shots: [],
     teeSet: null, tee: { pos: null, manual: false }, otherTees: [],
+    gpsOn: !!s.gpsOn, fix: null, pendingGps: null, pendingGpsMoved: false, suggest: null,
   };
 
   root.replaceChildren();
@@ -131,9 +138,12 @@ async function renderRecorder(root, round) {
   const teeBar = h('div', { class: 'flag-bar tee-bar hidden' }, teeBarText,
     h('button', { class: 'btn small', onclick: resetTee }, 'Course tee'),
     h('button', { class: 'btn small primary', onclick: toggleTeeMode }, 'Done'));
-  const fabs = h('div', { class: 'fabs' }, styleBtn, teeBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
+  const gpsBtn = h('button', { class: 'fab gps', 'aria-label': 'GPS on or off', onclick: toggleGps }, '📍');
+  const hereBtn = h('button', { class: 'fab hidden', onclick: useMyLocation }, '📍 Here');
+  const banner = h('div', { class: 'gps-banner hidden' });
+  const fabs = h('div', { class: 'fabs' }, hereBtn, gpsBtn, styleBtn, teeBtn, flagBtn, h('button', { class: 'fab', 'aria-label': 'Reset zoom', onclick: () => mv.resetView() }, '⤢'));
   const noImg = h('div', { class: 'no-img hidden' });
-  mapBox.append(noImg, hint, fabs, flagBar, teeBar);
+  mapBox.append(noImg, hint, banner, fabs, flagBar, teeBar);
   const mv = new MapView(mapBox, { onTap, onSelect, onDragEnd, onDrag, minZoom: 0.35, outside: 0.6 });
 
   // controls
@@ -178,6 +188,7 @@ async function renderRecorder(root, round) {
 
   function renderMap() {
     const img = st.img, items = [], shapes = [];
+    const me = img ? meNorm() : null;
     if (img) {
       const style = effectiveStyle(s.mapStyle, img);
       shapes.push(...mapShapes(img, style));
@@ -194,6 +205,7 @@ async function renderRecorder(root, round) {
         const p = allPlayers.find(x => x.id === sh.playerId);
         items.push({ kind: 'shot', id: sh.id, x: sh.landing.x, y: sh.landing.y, color: p?.color, hollow: sh.quality === 'bad', selectable: st.mode === 'record', shot: sh });
       }
+      if (me) items.push({ kind: 'me', id: 'me', ...me, rPx: st.fix.accuracy * (GEO.pxPerMeter(img) || 0) });
       if (st.flag.pos) items.push({ kind: 'flag', id: 'flag', ...st.flag.pos, manual: st.flag.manual, draggable: st.mode === 'flag' });
       if (st.moving) items.push({ kind: 'pending', id: 'moving', ...st.moving.landing, color: allPlayers.find(x => x.id === st.moving.playerId)?.color, draggable: true });
       if (st.pending && st.mode === 'record') items.push({ kind: 'pending', id: 'pending', ...st.pending, color: players.find(p => p.id === st.playerId)?.color, draggable: true });
@@ -201,14 +213,80 @@ async function renderRecorder(root, round) {
     mv.setLayers({ shapes, items });
     const mark = st.moving?.landing || (st.mode === 'record' ? st.pending : null);
     const dist = img && mark ? distText(mark) : '';
-    hint.textContent = !img ? '' : st.mode === 'flag' || st.mode === 'tee' ? '' : st.moving ? dist : st.pending ? (dist || 'Drag to adjust, then Save') :
+    const gpsTxt = gpsText();
+    hint.textContent = !img ? '' : st.mode === 'flag' || st.mode === 'tee' ? '' : st.moving ? dist : st.pending ? (dist || 'Drag to adjust, then Save') : gpsTxt ? gpsTxt :
       st.flag.pos && !st.flag.manual ? 'Tap where ball finished · flag at green centre' : 'Tap where the ball finished';
     hint.classList.toggle('hidden', !hint.textContent);
     flagBtn.classList.toggle('on', st.flag.manual);
     flagBtn.classList.toggle('hidden', !img || !(img.green?.center || st.flag.pos));
     teeBtn.classList.toggle('on', st.tee.manual);
     teeBtn.classList.toggle('hidden', !img);
+    gpsBtn.classList.toggle('on', st.gpsOn);
+    gpsBtn.classList.toggle('hidden', !img || !GEO.hasGeo(img));
+    hereBtn.classList.toggle('hidden', !(st.gpsOn && me && st.mode === 'record' && st.fix.accuracy <= 25));
   }
+
+  // ---------------------------------------------------------------- GPS
+  function meNorm() {
+    if (!st.gpsOn || !st.fix || !st.img || !GEO.hasGeo(st.img)) return null;
+    const n = GEO.lonLatToNorm(st.img, st.fix.lon, st.fix.lat);
+    return n && n.x > -1 && n.x < 2 && n.y > -1 && n.y < 2 ? n : null;
+  }
+  function gpsText() {
+    if (!meNorm() || !st.flag.pos) return '';
+    const f = GEO.normToLonLat(st.img, st.flag.pos);
+    const yd = GEO.metersBetween(st.fix, f) / 0.9144;
+    return `📍 ${Math.round(yd)} yd to flag (GPS ±${Math.round(st.fix.accuracy / 0.9144)} yd)`;
+  }
+  function toggleGps() {
+    st.gpsOn = !st.gpsOn; M.saveSettings({ gpsOn: st.gpsOn });
+    if (st.gpsOn) startGps(); else { stopGps(); st.fix = null; banner.classList.add('hidden'); }
+    renderMap();
+  }
+  function startGps() {
+    if (!('geolocation' in navigator)) { toast('This browser has no location access', { kind: 'warn' }); st.gpsOn = false; return; }
+    stopGps();
+    gpsWatch = navigator.geolocation.watchPosition(onFix, err => {
+      if (err.code === 1) {
+        toast('Location was not allowed. Turn it on for Safari in iPhone Settings › Privacy & Security › Location Services, then tap 📍 again.', { kind: 'warn', ms: 9000 });
+        st.gpsOn = false; M.saveSettings({ gpsOn: false }); stopGps(); renderMap();
+      }
+    }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+  }
+  const suggester = new GEO.HoleSuggester();
+  let teeList = null;
+  async function buildTeeList() {
+    const list = [];
+    for (const hl of holes) {
+      if (!hl.imageId) continue;
+      const im = hl.imageId === st.img?.id ? st.img : await M.getImage(hl.imageId);
+      if (!GEO.hasGeo(im)) continue;
+      const pts = [...M.teeSets(course).map(t => M.imageTee(im, t.id)), im.tee].filter(Boolean);
+      for (const p of pts) { const ll = GEO.normToLonLat(im, p); if (ll) list.push({ holeId: hl.id, number: hl.number, ...ll }); }
+    }
+    return list;
+  }
+  async function onFix(pos) {
+    st.fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, t: pos.timestamp };
+    if (!teeList) teeList = await buildTeeList();
+    const sug = suggester.update(teeList, st.fix, hole().id);
+    if (sug && (!st.suggest || st.suggest.holeId !== sug.holeId)) {
+      st.suggest = sug;
+      banner.replaceChildren(h('span', {}, `📍 You're at the hole ${sug.number} tee`),
+        h('button', { class: 'btn small primary', onclick: () => { const i = holes.findIndex(x => x.id === sug.holeId); banner.classList.add('hidden'); st.suggest = null; if (i >= 0) goHole(i); } }, `Go to hole ${sug.number}`),
+        h('button', { class: 'btn small', 'aria-label': 'Not now', onclick: () => { suggester.dismiss(sug.holeId); banner.classList.add('hidden'); st.suggest = null; } }, '×'));
+      banner.classList.remove('hidden');
+    }
+    if (st.mode === 'record' || st.mode === 'move') renderMap();
+  }
+  function useMyLocation() {
+    const n = meNorm();
+    if (!n) return;
+    st.pending = { x: n.x, y: n.y }; st.pendingGps = { lat: st.fix.lat, lon: st.fix.lon, accuracy: st.fix.accuracy }; st.pendingGpsMoved = false;
+    renderMap(); updateSave();
+    toast(`Marked at your position (±${Math.round(st.fix.accuracy / 0.9144)} yd). Drag to fine-tune.`);
+  }
+  window.__playTest = { onFix: p => onFix(p), state: st };   // for automated tests
 
   // "112 yd from tee · 9 yd to flag" (needs a scale-calibrated image)
   function distText(p) {
@@ -221,7 +299,10 @@ async function renderRecorder(root, round) {
     const hl = hole();
     round.currentHoleId = hl.id;
     M.saveRound(round);
-    st.pending = null; st.mode = 'record'; st.moving = null;
+    st.pending = null; st.pendingGps = null; st.mode = 'record'; st.moving = null;
+    // your own hole choice wins: stop suggesting a different nearby hole
+    if (suggester.cand && suggester.cand !== hl.id) suggester.dismiss(suggester.cand);
+    banner.classList.add('hidden'); st.suggest = null;
     flagBar.classList.add('hidden'); teeBar.classList.add('hidden'); controls.classList.remove('hidden'); moveBar.classList.add('hidden');
     st.img = hl.imageId ? await M.getImage(hl.imageId) : null;
     st.flag = await M.effectiveFlag(round.id, hl.id, st.img);
@@ -268,7 +349,7 @@ async function renderRecorder(root, round) {
     if (st.mode === 'flag') { st.flag = { pos: n, manual: true }; persistFlag(); renderMap(); return; }
     if (st.mode === 'tee') { st.tee = { pos: n, manual: true }; persistTee(); renderMap(); return; }
     if (st.mode !== 'record') return;
-    st.pending = n; renderMap(); updateSave();
+    st.pending = n; st.pendingGps = null; renderMap(); updateSave();
   }
   function onSelect(item) {
     if (item.kind === 'shot' && st.mode === 'record') {
@@ -279,7 +360,7 @@ async function renderRecorder(root, round) {
     if ((item.id === 'pending' || item.id === 'moving') && st.img) { const d = distText(item); if (d) { hint.textContent = d; hint.classList.remove('hidden'); } }
   }
   function onDragEnd(item) {
-    if (item.id === 'pending') { st.pending = { x: item.x, y: item.y }; updateSave(); renderMap(); }
+    if (item.id === 'pending') { st.pending = { x: item.x, y: item.y }; if (st.pendingGps) st.pendingGpsMoved = true; updateSave(); renderMap(); }
     else if (item.id === 'flag') { st.flag = { pos: { x: item.x, y: item.y }, manual: true }; persistFlag(); renderMap(); }
     else if (item.id === 'tee') { st.tee = { pos: { x: item.x, y: item.y }, manual: true }; persistTee(); renderMap(); }
     else if (item.id === 'moving') { st.moving.landing = { x: item.x, y: item.y }; renderMap(); }
@@ -320,9 +401,11 @@ async function renderRecorder(root, round) {
     const hl = hole();
     const shot = await M.saveShot({
       courseId: round.courseId, holeId: hl.id, roundId: round.id, imageId: st.img.id, playerId: st.playerId,
-      club: st.club, shotType: st.shotType, quality: st.quality, landing: st.pending, source: 'manual', gps: null,
+      club: st.club, shotType: st.shotType, quality: st.quality, landing: st.pending,
+      source: st.pendingGps ? (st.pendingGpsMoved ? 'gps-adjusted' : 'gps') : 'manual', gps: st.pendingGps,
       flag: st.flag.pos, flagManual: st.flag.manual, tee: st.tee.pos || null, teeManual: st.tee.manual, teeSetId: st.teeSet, notes: '',
     });
+    st.pendingGps = null;
     st.clubByPlayer[st.playerId] = st.club;
     M.saveSettings({ lastClubByPlayer: st.clubByPlayer, lastPlayerId: st.playerId });
     st.shots.push(shot);
@@ -431,6 +514,7 @@ async function renderRecorder(root, round) {
   }
 
   await loadHole();
+  if (st.gpsOn) startGps();
 }
 
 // ------------------------------------------------------------- scorecard
